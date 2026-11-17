@@ -1,0 +1,470 @@
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+import safetensors
+from scipy.sparse import csr_matrix
+from tokenizers import Tokenizer
+
+from model2vec import StaticModel
+from model2vec.model import quantize_model
+from model2vec.sparse import SparseStaticModel
+
+K1 = 1.2
+LENGTH_EXPONENT = 0.3
+
+# Vocabulary: [PAD], word1, word2, word3, [UNK]
+_CODES = np.array(
+    [
+        [0.0, 0.0, 0.0, 0.0, 0.0],
+        [0.0, 2.0, 0.5, 0.0, 0.0],
+        [0.0, 0.5, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 0.0, 3.0, 0.0],
+        [0.0, 0.0, 0.0, 0.0, 0.0],
+    ]
+)
+NORM_COEFFICIENT = 0.75
+
+
+@pytest.fixture
+def mock_sparse_vectors() -> csr_matrix:
+    """Create mock sparse codes, one latent per token."""
+    return csr_matrix(_CODES)
+
+
+@pytest.fixture
+def mock_sparse_model(mock_sparse_vectors: csr_matrix, mock_tokenizer: Tokenizer) -> SparseStaticModel:
+    """Create a mock sparse model."""
+    return SparseStaticModel(
+        vectors=mock_sparse_vectors,
+        tokenizer=mock_tokenizer,
+        norm_coefficient=NORM_COEFFICIENT,
+        k1=K1,
+        length_exponent=LENGTH_EXPONENT,
+    )
+
+
+def _expected_document(token_ids: list[int]) -> np.ndarray:
+    """Compute the expected document encoding densely."""
+    summed = _CODES[token_ids].sum(axis=0)
+    pooled = np.sqrt(summed) / max(len(token_ids), 1) ** LENGTH_EXPONENT
+    return pooled * (K1 + 1) / (pooled + K1)
+
+
+def _expected_query(token_ids: list[int]) -> np.ndarray:
+    """Compute the expected query encoding densely."""
+    counts = np.bincount(token_ids, minlength=len(_CODES)).astype(float)
+    return np.sqrt(counts) * np.diag(_CODES) ** NORM_COEFFICIENT
+
+
+def test_initialization(
+    mock_sparse_vectors: csr_matrix, mock_tokenizer: Tokenizer, mock_config: dict[str, Any]
+) -> None:
+    """Test successful initialization of SparseStaticModel."""
+    original_config = dict(mock_config)
+    model = SparseStaticModel(
+        vectors=mock_sparse_vectors,
+        tokenizer=mock_tokenizer,
+        config=mock_config,  # type: ignore[arg-type]
+        norm_coefficient=NORM_COEFFICIENT,
+        k1=K1,
+        length_exponent=LENGTH_EXPONENT,
+    )
+    assert isinstance(model.embedding, csr_matrix)
+    assert model.embedding.shape == (5, 5)
+    assert model.dim == 5
+    assert len(model.tokens) == 5
+    assert model.weights is None
+    assert model.token_mapping is None
+    assert model.vocabulary_quantization is None
+    assert np.allclose(model.query_weights, np.diag(_CODES) ** NORM_COEFFICIENT)
+    assert model.k1 == K1
+    assert model.norm_coefficient == NORM_COEFFICIENT
+    assert model.length_exponent == LENGTH_EXPONENT
+    assert model.config == {
+        **original_config,
+        "normalize": False,
+        "max_length": 512,
+        "k1": K1,
+        "norm_coefficient": NORM_COEFFICIENT,
+        "length_exponent": LENGTH_EXPONENT,
+    }
+    assert mock_config == original_config
+
+
+def test_initialization_converts_to_csr(mock_tokenizer: Tokenizer) -> None:
+    """Test that non-CSR input is stored as a CSR matrix."""
+    model = SparseStaticModel(
+        vectors=_CODES,
+        tokenizer=mock_tokenizer,
+        norm_coefficient=NORM_COEFFICIENT,
+        k1=K1,
+        length_exponent=LENGTH_EXPONENT,
+    )
+    assert isinstance(model.embedding, csr_matrix)
+    assert np.array_equal(model.embedding.toarray(), _CODES)
+
+
+def test_initialization_non_square_raises(mock_tokenizer: Tokenizer) -> None:
+    """Test that codes that are not square raise."""
+    with pytest.raises(ValueError, match="square"):
+        SparseStaticModel(
+            vectors=csr_matrix(np.ones((5, 2))),
+            tokenizer=mock_tokenizer,
+            norm_coefficient=NORM_COEFFICIENT,
+            k1=K1,
+            length_exponent=LENGTH_EXPONENT,
+        )
+
+
+def test_initialization_token_vector_mismatch(mock_tokenizer: Tokenizer) -> None:
+    """Test if error is raised when number of tokens and vectors don't match."""
+    with pytest.raises(ValueError, match="Number of tokens"):
+        SparseStaticModel(
+            vectors=csr_matrix(np.eye(2)),
+            tokenizer=mock_tokenizer,
+            norm_coefficient=NORM_COEFFICIENT,
+            k1=K1,
+            length_exponent=LENGTH_EXPONENT,
+        )
+
+
+def test_initialization_negative_codes_raises(mock_tokenizer: Tokenizer) -> None:
+    """Test that negative codes raise."""
+    with pytest.raises(ValueError, match="codes must be non-negative"):
+        SparseStaticModel(
+            vectors=csr_matrix(-np.eye(5)),
+            tokenizer=mock_tokenizer,
+            norm_coefficient=NORM_COEFFICIENT,
+            k1=K1,
+            length_exponent=LENGTH_EXPONENT,
+        )
+
+
+def test_initialization_non_finite_codes_raises(mock_tokenizer: Tokenizer) -> None:
+    """Test that NaN or infinite codes raise."""
+    for value in (np.nan, np.inf):
+        codes = _CODES.copy()
+        codes[1, 1] = value
+        with pytest.raises(ValueError, match="codes must be finite"):
+            SparseStaticModel(
+                vectors=codes,
+                tokenizer=mock_tokenizer,
+                norm_coefficient=NORM_COEFFICIENT,
+                k1=K1,
+                length_exponent=LENGTH_EXPONENT,
+            )
+
+
+def test_set_embedding_validates_and_updates_query_weights(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that assigning new codes validates them and recomputes the query weights."""
+    mock_sparse_model.embedding = csr_matrix(_CODES * 2)
+    assert np.allclose(mock_sparse_model.query_weights, np.diag(_CODES * 2) ** NORM_COEFFICIENT)
+    with pytest.raises(ValueError, match="non-negative"):
+        mock_sparse_model.embedding = csr_matrix(-np.eye(5))
+
+
+@pytest.mark.parametrize("norm_coefficient", [0.0, -0.5])
+def test_query_weights_zero_for_zero_codes(mock_tokenizer: Tokenizer, norm_coefficient: float) -> None:
+    """Test that tokens without a code value of their own get query weight 0 for any norm coefficient."""
+    model = SparseStaticModel(
+        vectors=_CODES,
+        tokenizer=mock_tokenizer,
+        norm_coefficient=norm_coefficient,
+        k1=K1,
+        length_exponent=LENGTH_EXPONENT,
+    )
+    diagonal = np.diag(_CODES)
+    positive = diagonal > 0
+    assert np.allclose(model.query_weights[positive], diagonal[positive] ** norm_coefficient)
+    assert np.all(model.query_weights[~positive] == 0)
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
+def test_encode_keeps_dtype(mock_tokenizer: Tokenizer, dtype: type, method: str) -> None:
+    """Test that encoding keeps the dtype of the codes, also when normalizing or encoding nothing."""
+    model = SparseStaticModel(
+        vectors=_CODES.astype(dtype),
+        tokenizer=mock_tokenizer,
+        norm_coefficient=NORM_COEFFICIENT,
+        k1=K1,
+        length_exponent=LENGTH_EXPONENT,
+    )
+    encode = getattr(model, method)
+    assert encode(["word1 word2"]).dtype == dtype
+    assert encode(["word1 word2"], normalize=True).dtype == dtype
+    assert encode([]).dtype == dtype
+
+
+def test_integer_codes_give_float_query_weights(mock_tokenizer: Tokenizer) -> None:
+    """Test that integer codes do not truncate the query weights."""
+    model = SparseStaticModel(
+        vectors=(_CODES * 2).astype(np.int32),
+        tokenizer=mock_tokenizer,
+        norm_coefficient=NORM_COEFFICIENT,
+        k1=K1,
+        length_exponent=LENGTH_EXPONENT,
+    )
+    assert np.allclose(model.query_weights, np.diag(_CODES * 2) ** NORM_COEFFICIENT)
+
+
+def test_conflicting_config_warns(
+    mock_sparse_vectors: csr_matrix, mock_tokenizer: Tokenizer, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Test that a parameter that conflicts with the config warns and overrides the config."""
+    model = SparseStaticModel(
+        vectors=mock_sparse_vectors,
+        tokenizer=mock_tokenizer,
+        config={"k1": 9.0, "norm_coefficient": NORM_COEFFICIENT},
+        norm_coefficient=NORM_COEFFICIENT,
+        k1=K1,
+        length_exponent=LENGTH_EXPONENT,
+    )
+    assert model.config["k1"] == K1
+    assert "Set k1 to" in caplog.text
+    assert "Set norm_coefficient" not in caplog.text
+
+
+def test_initialization_requires_parameters(mock_sparse_vectors: csr_matrix, mock_tokenizer: Tokenizer) -> None:
+    """Test that k1, norm_coefficient and length_exponent are required."""
+    with pytest.raises(TypeError):
+        SparseStaticModel(vectors=mock_sparse_vectors, tokenizer=mock_tokenizer)  # type: ignore[call-arg]
+
+
+def test_setters_update_config(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that setting the parameters updates the config."""
+    mock_sparse_model.k1 = 2.0
+    mock_sparse_model.norm_coefficient = 0.5
+    mock_sparse_model.length_exponent = 0.1
+    assert mock_sparse_model.config["k1"] == 2.0
+    assert mock_sparse_model.config["norm_coefficient"] == 0.5
+    assert mock_sparse_model.config["length_exponent"] == 0.1
+
+
+@pytest.mark.parametrize("method", ["encode", "encode_document"])
+def test_encode_document(mock_sparse_model: SparseStaticModel, method: str) -> None:
+    """Test document encoding against a dense computation."""
+    out = getattr(mock_sparse_model, method)(["word1 word2", "word3 word3 word1", "word2"])
+    assert isinstance(out, csr_matrix)
+    assert out.shape == (3, 5)
+    expected = np.stack([_expected_document([1, 2]), _expected_document([3, 3, 1]), _expected_document([2])])
+    assert np.allclose(out.toarray(), expected)
+
+
+def test_encode_query(mock_sparse_model: SparseStaticModel) -> None:
+    """Test query encoding against a dense computation."""
+    out = mock_sparse_model.encode_query(["word1 word1 word3", "word2"])
+    assert isinstance(out, csr_matrix)
+    assert out.shape == (2, 5)
+    expected = np.stack([_expected_query([1, 1, 3]), _expected_query([2])])
+    assert np.allclose(out.toarray(), expected)
+
+
+def test_query_only_activates_its_own_tokens(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that a query token does not activate its neighbours, unlike a document token."""
+    query = mock_sparse_model.encode_query("word1").toarray()[0]
+    document = mock_sparse_model.encode_document("word1").toarray()[0]
+    assert np.flatnonzero(query).tolist() == [1]
+    assert np.flatnonzero(document).tolist() == [1, 2]
+
+
+def test_norm_coefficient_setter_updates_query_encoding(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that changing norm_coefficient changes query weights."""
+    mock_sparse_model.norm_coefficient = 1.0
+    out = mock_sparse_model.encode_query("word3").toarray()[0]
+    assert np.isclose(out[3], 3.0)
+
+
+def test_query_tokens_with_zero_weight_are_dropped(mock_tokenizer: Tokenizer) -> None:
+    """Test that query tokens with a zero code value are not stored."""
+    codes = _CODES.copy()
+    codes[2, 2] = 0.0
+    model = SparseStaticModel(
+        vectors=codes,
+        tokenizer=mock_tokenizer,
+        k1=K1,
+        norm_coefficient=NORM_COEFFICIENT,
+        length_exponent=LENGTH_EXPONENT,
+    )
+    out = model.encode_query("word1 word2")
+    assert out.indices.tolist() == [1]
+
+
+def test_quantize_model_raises(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that quantizing a sparse model raises."""
+    with pytest.raises(NotImplementedError, match="dense"):
+        quantize_model(mock_sparse_model, quantize_to="float16")
+
+
+@pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
+def test_encode_empty_sentence(mock_sparse_model: SparseStaticModel, method: str) -> None:
+    """Test that an empty sentence gives an all-zero row, also when normalizing."""
+    out = getattr(mock_sparse_model, method)(["", "word1"], normalize=True)
+    assert out.shape == (2, 5)
+    assert out[0].nnz == 0
+    assert not np.isnan(out.toarray()).any()
+
+
+@pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
+def test_encode_normalize(mock_sparse_model: SparseStaticModel, method: str) -> None:
+    """Test that normalize gives unit-length rows."""
+    out = getattr(mock_sparse_model, method)(["word1 word2", "word3"], normalize=True)
+    assert np.allclose(np.linalg.norm(out.toarray(), axis=1), 1.0)
+
+
+@pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
+def test_encode_empty_input(mock_sparse_model: SparseStaticModel, method: str) -> None:
+    """Test that encoding no sentences gives an empty matrix."""
+    out = getattr(mock_sparse_model, method)([])
+    assert isinstance(out, csr_matrix)
+    assert out.shape == (0, 5)
+
+
+@pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
+def test_encode_batches_match_single_batch(mock_sparse_model: SparseStaticModel, method: str) -> None:
+    """Test that batching does not change the output, and a single sentence gives one row."""
+    sentences = ["word1", "word2 word3", "word3", "word1 word1"]
+    encode = getattr(mock_sparse_model, method)
+    batched = encode(sentences, batch_size=3)
+    unbatched = encode(sentences, batch_size=1024)
+    assert np.allclose(batched.toarray(), unbatched.toarray())
+
+    single = encode("word1")
+    assert isinstance(single, csr_matrix)
+    assert single.shape == (1, 5)
+    assert np.allclose(single.toarray(), unbatched[0].toarray())
+
+
+def test_encode_as_sequence_not_implemented(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that encode_as_sequence raises NotImplementedError."""
+    with pytest.raises(NotImplementedError):
+        mock_sparse_model.encode_as_sequence(["word1 word2"])
+
+
+def test_save_and_load_roundtrip(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
+    """Test that saving and loading a sparse model preserves the matrix, query weights and config."""
+    mock_sparse_model.save_pretrained(tmp_path)
+    loaded = SparseStaticModel.from_pretrained(tmp_path)
+
+    assert isinstance(loaded.embedding, csr_matrix)
+    assert loaded.embedding.shape == mock_sparse_model.embedding.shape
+    assert loaded.embedding.dtype == mock_sparse_model.embedding.dtype
+    assert np.array_equal(loaded.embedding.toarray(), mock_sparse_model.embedding.toarray())
+    assert np.array_equal(loaded.query_weights, mock_sparse_model.query_weights)
+    assert loaded.k1 == mock_sparse_model.k1
+    assert loaded.norm_coefficient == mock_sparse_model.norm_coefficient
+    assert loaded.length_exponent == mock_sparse_model.length_exponent
+    assert loaded.normalize == mock_sparse_model.normalize
+    assert loaded.max_length == mock_sparse_model.max_length
+    assert loaded.tokens == mock_sparse_model.tokens
+
+
+def test_save_stores_csr_arrays(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
+    """Test the on-disk format: CSR arrays and query weights, shape in the header, no modules.json."""
+    mock_sparse_model.save_pretrained(tmp_path)
+
+    with safetensors.safe_open(tmp_path / "model.safetensors", framework="numpy") as f:
+        assert set(f.keys()) == {"embeddings.indptr", "embeddings.indices", "embeddings.data"}
+        nnz = mock_sparse_model.embedding.nnz
+        rows = mock_sparse_model.embedding.shape[0]
+        indptr = f.get_tensor("embeddings.indptr")
+        indices = f.get_tensor("embeddings.indices")
+        assert indptr.shape == (rows + 1,)
+        assert indptr.dtype == np.int64
+        assert indices.shape == (nnz,)
+        assert indices.dtype == np.int32
+        assert f.get_tensor("embeddings.data").shape == (nnz,)
+        assert json.loads(f.metadata()["shape"]) == list(mock_sparse_model.embedding.shape)
+
+    config = json.loads((tmp_path / "config.json").read_text())
+    assert config["k1"] == mock_sparse_model.k1
+    assert config["norm_coefficient"] == mock_sparse_model.norm_coefficient
+    assert config["length_exponent"] == mock_sparse_model.length_exponent
+    assert config["embedding_dtype"] == "float64"
+    assert "sparse" not in config
+    assert not (tmp_path / "modules.json").exists()
+
+
+def test_save_model_card(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
+    """Test that the model card shows how to load the model as a sparse model."""
+    mock_sparse_model.save_pretrained(tmp_path, model_name="sparse-model")
+    readme = (tmp_path / "README.md").read_text()
+    assert 'SparseStaticModel.from_pretrained("sparse-model")' in readme
+    assert "from model2vec import StaticModel" not in readme
+
+
+def test_load_sparse_model_as_dense_raises(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
+    """Test that loading a sparse model as a dense model gives an informative error."""
+    mock_sparse_model.save_pretrained(tmp_path)
+    with pytest.raises(ValueError, match="SparseStaticModel"):
+        StaticModel.from_pretrained(tmp_path)
+
+
+def test_save_and_load_non_canonical_matrix(mock_tokenizer: Tokenizer, tmp_path: Path) -> None:
+    """Test that a matrix with unsorted and duplicate entries round-trips without changing the model."""
+    rows = np.array([1, 1, 1, 3])
+    cols = np.array([2, 1, 2, 3])
+    data = np.array([0.25, 2.0, 0.25, 3.0])
+    codes = csr_matrix((data, cols, np.array([0, 0, 3, 3, 4, 4])), shape=(5, 5))
+    assert not codes.has_canonical_format
+    model = SparseStaticModel(
+        vectors=codes,
+        tokenizer=mock_tokenizer,
+        norm_coefficient=NORM_COEFFICIENT,
+        k1=K1,
+        length_exponent=LENGTH_EXPONENT,
+    )
+    model.save_pretrained(tmp_path)
+    loaded = SparseStaticModel.from_pretrained(tmp_path)
+
+    expected = np.zeros((5, 5))
+    np.add.at(expected, (rows, cols), data)
+    assert np.allclose(loaded.embedding.toarray(), expected)
+    assert loaded.embedding.has_canonical_format
+    assert not model.embedding.has_canonical_format
+
+
+def test_save_and_load_subfolder(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
+    """Test saving and loading a sparse model in a subfolder."""
+    mock_sparse_model.save_pretrained(tmp_path, subfolder="sparse")
+    loaded = SparseStaticModel.from_pretrained(tmp_path, subfolder="sparse")
+    assert np.array_equal(loaded.embedding.toarray(), mock_sparse_model.embedding.toarray())
+
+
+def test_load_overrides(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
+    """Test that arguments to from_pretrained override the config."""
+    mock_sparse_model.save_pretrained(tmp_path)
+    loaded = SparseStaticModel.from_pretrained(
+        tmp_path, k1=2.0, norm_coefficient=0.5, length_exponent=0.1, normalize=True, max_length=None
+    )
+    assert loaded.k1 == 2.0
+    assert loaded.norm_coefficient == 0.5
+    assert np.allclose(loaded.query_weights, np.diag(_CODES) ** 0.5)
+    assert loaded.length_exponent == 0.1
+    assert loaded.normalize
+    assert loaded.max_length is None
+
+
+def test_load_missing_k1_raises(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
+    """Test that loading without k1 in the config or as an argument raises."""
+    mock_sparse_model.save_pretrained(tmp_path)
+    config_path = tmp_path / "config.json"
+    config = json.loads(config_path.read_text())
+    del config["k1"]
+    config_path.write_text(json.dumps(config))
+
+    with pytest.raises(ValueError, match="k1"):
+        SparseStaticModel.from_pretrained(tmp_path)
+    assert SparseStaticModel.from_pretrained(tmp_path, k1=3.0).k1 == 3.0
+
+
+def test_load_dense_model_raises(mock_vectors: np.ndarray, mock_tokenizer: Tokenizer, tmp_path: Path) -> None:
+    """Test that loading a dense model as a sparse model gives an informative error."""
+    StaticModel(vectors=mock_vectors, tokenizer=mock_tokenizer).save_pretrained(tmp_path)
+    with pytest.raises(ValueError, match="Is this a dense model"):
+        SparseStaticModel.from_pretrained(
+            tmp_path, k1=K1, norm_coefficient=NORM_COEFFICIENT, length_exponent=LENGTH_EXPONENT
+        )

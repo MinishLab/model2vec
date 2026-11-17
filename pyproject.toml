@@ -29,6 +29,7 @@ dependencies = [
     "safetensors",
     "tokenizers>=0.20",
     "tqdm",
+    "typing-extensions>=4.4.0",
     "huggingface-hub>=1.0.0",
 ]
 
@@ -63,6 +64,7 @@ distill = ["torch", "transformers<5.4.0", "skeletoken>=0.6.0,<0.7.0"]
 onnx = ["onnx", "torch", "onnxruntime", "onnxscript", "skeletoken>=0.6.0,<0.7.0"]
 train = ["torch", "datasets>=4.0.0"]
 quantization = ["scikit-learn"]
+sparse = ["scipy"]
 integration = ["mteb"]
 tests = ["scikit-learn", "skops"]
 

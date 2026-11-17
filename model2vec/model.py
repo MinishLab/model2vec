@@ -9,12 +9,13 @@ from collections.abc import Iterator, Sequence
 from logging import getLogger
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Mapping, TypeVar, cast, overload
+from typing import Any, Generic, cast, overload
 
 import numpy as np
 from joblib import delayed
 from tokenizers import Encoding, Tokenizer
 from tqdm import tqdm
+from typing_extensions import TypeVar
 
 from model2vec.quantization import DType, quantize_and_reduce_dim
 from model2vec.types import _UNSET, StaticModelConfig, _UnsetType
@@ -28,12 +29,15 @@ DEFAULT_MAX_LENGTH = 512
 _DEFAULT_NORMALIZE = False
 
 
-class StaticModel:
+ConfigT = TypeVar("ConfigT", bound=StaticModelConfig, default=StaticModelConfig)
+
+
+class StaticModel(Generic[ConfigT]):
     def __init__(
         self,
         vectors: np.ndarray,
         tokenizer: Tokenizer,
-        config: Mapping[str, Any] | None = None,
+        config: ConfigT | None = None,
         normalize: bool = _DEFAULT_NORMALIZE,
         base_model_name: str | None = None,
         language: list[str] | None = None,
@@ -67,9 +71,9 @@ class StaticModel:
         tokens, _ = zip(*sorted(tokenizer.get_vocab().items(), key=lambda x: x[1]))
         self.tokens = tokens
 
-        if token_mapping is None and len(vectors) != len(tokens):
+        if token_mapping is None and vectors.shape[0] != len(tokens):
             raise ValueError(
-                f"Number of tokens ({len(tokens)}) does not match number of vectors ({len(vectors)}). "
+                f"Number of tokens ({len(tokens)}) does not match number of vectors ({vectors.shape[0]}). "
                 "Please provide a token mapping or ensure the number of tokens matches the number of vectors."
             )
 
@@ -84,7 +88,7 @@ class StaticModel:
         self.unk_token_id = _get_unk_token_id(self.tokenizer)
 
         self.median_token_length = int(np.median([len(token) for token in self.tokens]))
-        self.config: StaticModelConfig = cast(StaticModelConfig, {**config}) if config is not None else {}
+        self.config: ConfigT = cast(ConfigT, {**config} if config is not None else {})
         self.base_model_name = base_model_name
         self.language = language
         self.max_length = max_length
@@ -142,7 +146,7 @@ class StaticModel:
     @property
     def vocabulary_quantization(self) -> int | None:
         """Get the number of clusters used for vocabulary quantization, if applicable."""
-        is_quantized = (self.token_mapping is not None) or (len(self.embedding) != len(self.tokens))
+        is_quantized = (self.token_mapping is not None) or (self.embedding.shape[0] != len(self.tokens))
         return int(self.embedding.shape[0]) if is_quantized else None
 
     def save_pretrained(self, path: PathLike, model_name: str | None = None, subfolder: str | None = None) -> None:
@@ -528,7 +532,10 @@ def quantize_model(
         This needs to be < than the current model dimensionality.
     :return: A new StaticModel with the quantized embeddings.
     :raises ValueError: if the model is already quantized.
+    :raises NotImplementedError: if the model does not have dense embeddings.
     """
+    if not isinstance(model.embedding, np.ndarray):
+        raise NotImplementedError("Quantization is only supported for models with dense embeddings.")
     token_mapping: np.ndarray | None
     weights: np.ndarray | None
     if vocabulary_quantization is not None:
@@ -638,4 +645,4 @@ def _get_unk_token_id(tokenizer: Tokenizer) -> int | None:
     return json.loads(tokenizer.to_str())["model"].get("unk_id")
 
 
-T = TypeVar("T", bound=StaticModel)
+T = TypeVar("T", bound="StaticModel[Any]")

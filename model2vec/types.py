@@ -26,3 +26,11 @@ class StaticModelConfig(TypedDict, total=False):
     embedding_dtype: str
     vocabulary_quantization: int
     head_config: dict[str, Any]
+
+
+class SparseStaticModelConfig(StaticModelConfig, total=False):
+    """The metadata config stored alongside a sparse model2vec model."""
+
+    k1: float
+    norm_coefficient: float
+    length_exponent: float
