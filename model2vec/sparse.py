@@ -14,10 +14,10 @@ from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
-from scipy.sparse import csr_matrix, diags, vstack
+from scipy.sparse import csr_matrix, diags
 from tokenizers import Tokenizer
 
-from model2vec.model import _DEFAULT_NORMALIZE, DEFAULT_MAX_LENGTH, PathLike, StaticModel
+from model2vec.model import _DEFAULT_NORMALIZE, DEFAULT_MAX_LENGTH, PathLike, StaticModel, _warn_removed_arguments
 from model2vec.persistence.persistence import (
     SPARSE_DATA_KEY,
     SPARSE_INDICES_KEY,
@@ -273,114 +273,69 @@ class SparseStaticModel(StaticModel[SparseStaticModelConfig]):
         self,
         sentences: Sequence[str],
         *,
-        show_progress_bar: bool = False,
         max_length: int | None | _UnsetType = _UNSET,
         normalize: bool | None = None,
-        batch_size: int = 1024,
-        use_multiprocessing: bool = True,
-        multiprocessing_threshold: int = 10_000,
         **kwargs: Any,
     ) -> csr_matrix:
         """Encode a list of documents into saturated sparse weights, which depend on no corpus statistics.
 
         :param sentences: The list of sentences to encode. You can also pass a single sentence.
-        :param show_progress_bar: Whether to show the progress bar.
         :param max_length: The maximum length of the sentences. Any tokens beyond this length will be truncated.
             If this is None, no truncation is done. If not passed, the model's `max_length` is used.
         :param normalize: Whether to normalize the resulting embeddings. If not passed, the model's `normalize`
             setting is used.
-        :param batch_size: The batch size to use.
-        :param use_multiprocessing: Whether to use multiprocessing.
-            By default, this is enabled for inputs > multiprocessing_threshold sentences and disabled otherwise.
-        :param multiprocessing_threshold: The threshold in number of sentences for using multiprocessing.
-        :param **kwargs: Any additional arguments. These are ignored.
+        :param **kwargs: Any additional arguments. These are ignored. The removed `batch_size`,
+            `show_progress_bar`, `use_multiprocessing` and `multiprocessing_threshold` raise a DeprecationWarning.
         :return: The encoded sentences as a CSR matrix. If a single sentence was passed, a 1-row matrix is returned.
         """
-        return self._encode_sparse(
-            sentences,
-            batch_fn=self._encode_batch,
-            show_progress_bar=show_progress_bar,
-            max_length=max_length,
-            normalize=normalize,
-            batch_size=batch_size,
-            use_multiprocessing=use_multiprocessing,
-            multiprocessing_threshold=multiprocessing_threshold,
-        )
+        _warn_removed_arguments(kwargs)
+        return self._encode_sparse(sentences, batch_fn=self._encode_batch, max_length=max_length, normalize=normalize)
 
     def encode_query(
         self,
         sentences: Sequence[str],
         *,
-        show_progress_bar: bool = False,
         max_length: int | None | _UnsetType = _UNSET,
         normalize: bool | None = None,
-        batch_size: int = 1024,
-        use_multiprocessing: bool = True,
-        multiprocessing_threshold: int = 10_000,
         **kwargs: Any,
     ) -> csr_matrix:
         """Encode a list of queries into sparse vectors.
 
         :param sentences: The list of queries to encode. You can also pass a single query.
-        :param show_progress_bar: Whether to show the progress bar.
         :param max_length: The maximum length of the queries. Any tokens beyond this length will be truncated.
             If this is None, no truncation is done. If not passed, the model's `max_length` is used.
         :param normalize: Whether to normalize the resulting embeddings. If not passed, the model's `normalize`
             setting is used.
-        :param batch_size: The batch size to use.
-        :param use_multiprocessing: Whether to use multiprocessing.
-            By default, this is enabled for inputs > multiprocessing_threshold sentences and disabled otherwise.
-        :param multiprocessing_threshold: The threshold in number of sentences for using multiprocessing.
-        :param **kwargs: Any additional arguments. These are ignored.
+        :param **kwargs: Any additional arguments. These are ignored. The removed `batch_size`,
+            `show_progress_bar`, `use_multiprocessing` and `multiprocessing_threshold` raise a DeprecationWarning.
         :return: The encoded queries as a CSR matrix. If a single query was passed, a 1-row matrix is returned.
         """
+        _warn_removed_arguments(kwargs)
         return self._encode_sparse(
-            sentences,
-            batch_fn=self._encode_query_batch,
-            show_progress_bar=show_progress_bar,
-            max_length=max_length,
-            normalize=normalize,
-            batch_size=batch_size,
-            use_multiprocessing=use_multiprocessing,
-            multiprocessing_threshold=multiprocessing_threshold,
+            sentences, batch_fn=self._encode_query_batch, max_length=max_length, normalize=normalize
         )
 
     def encode_document(
         self,
         sentences: Sequence[str],
         *,
-        show_progress_bar: bool = False,
         max_length: int | None | _UnsetType = _UNSET,
         normalize: bool | None = None,
-        batch_size: int = 1024,
-        use_multiprocessing: bool = True,
-        multiprocessing_threshold: int = 10_000,
         **kwargs: Any,
     ) -> csr_matrix:
         """Encode a list of documents into sparse vectors.
 
         :param sentences: The list of documents to encode. You can also pass a single document.
-        :param show_progress_bar: Whether to show the progress bar.
         :param max_length: The maximum length of the documents. Any tokens beyond this length will be truncated.
             If this is None, no truncation is done. If not passed, the model's `max_length` is used.
         :param normalize: Whether to normalize the resulting embeddings. If not passed, the model's `normalize`
             setting is used.
-        :param batch_size: The batch size to use.
-        :param use_multiprocessing: Whether to use multiprocessing.
-            By default, this is enabled for inputs > multiprocessing_threshold sentences and disabled otherwise.
-        :param multiprocessing_threshold: The threshold in number of sentences for using multiprocessing.
-        :param **kwargs: Any additional arguments. These are ignored.
+        :param **kwargs: Any additional arguments. These are ignored. The removed `batch_size`,
+            `show_progress_bar`, `use_multiprocessing` and `multiprocessing_threshold` raise a DeprecationWarning.
         :return: The encoded documents as a CSR matrix. If a single document was passed, a 1-row matrix is returned.
         """
-        return self.encode(
-            sentences,
-            show_progress_bar=show_progress_bar,
-            max_length=max_length,
-            normalize=normalize,
-            batch_size=batch_size,
-            use_multiprocessing=use_multiprocessing,
-            multiprocessing_threshold=multiprocessing_threshold,
-        )
+        _warn_removed_arguments(kwargs)
+        return self._encode_sparse(sentences, batch_fn=self._encode_batch, max_length=max_length, normalize=normalize)
 
     def encode_as_sequence(  # type: ignore[override]
         self, sentences: str | list[str], **kwargs: Any
@@ -399,23 +354,15 @@ class SparseStaticModel(StaticModel[SparseStaticModelConfig]):
         sentences: Sequence[str],
         *,
         batch_fn: Callable[[Sequence[str], bool], csr_matrix],
-        show_progress_bar: bool,
         max_length: int | None | _UnsetType,
         normalize: bool | None,
-        batch_size: int,
-        use_multiprocessing: bool,
-        multiprocessing_threshold: int,
     ) -> csr_matrix:
-        """Resolve defaults, dispatch the batches to `batch_fn`, and stack the results.
+        """Resolve defaults, truncate, and encode the sentences with `batch_fn`.
 
         :param sentences: The sentences to encode.
-        :param batch_fn: The function that encodes a single batch.
-        :param show_progress_bar: Whether to show the progress bar.
+        :param batch_fn: The function that encodes the sentences.
         :param max_length: The maximum length of the sentences. If unset, the model's `max_length` is used.
         :param normalize: Whether to normalize the resulting vectors. If None, the model's `normalize` is used.
-        :param batch_size: The batch size to use.
-        :param use_multiprocessing: Whether to use multiprocessing.
-        :param multiprocessing_threshold: The threshold in number of sentences for using multiprocessing.
         :return: The encoded sentences as a CSR matrix. If a single sentence was passed, a 1-row matrix is returned.
         """
         if isinstance(max_length, _UnsetType):
@@ -423,17 +370,19 @@ class SparseStaticModel(StaticModel[SparseStaticModelConfig]):
         if normalize is None:
             normalize = self.normalize
 
-        results, was_single = self._encode_dispatch(
-            sentences,
-            max_length=max_length,
-            batch_size=batch_size,
-            show_progress_bar=show_progress_bar,
-            use_multiprocessing=use_multiprocessing,
-            multiprocessing_threshold=multiprocessing_threshold,
-            batch_fn=batch_fn,
-            batch_args=(normalize,),
-        )
-        out = vstack(results, format="csr") if results else csr_matrix((0, self.dim), dtype=self._dtype)
+        was_single = isinstance(sentences, str)
+        sentence_list: list[str] = [sentences] if isinstance(sentences, str) else list(sentences)
+        if not sentence_list:
+            return csr_matrix((0, self.dim), dtype=self._dtype)
+        if max_length is not None:
+            m = max_length * self.median_token_length
+            sentence_list = [sentence[:m] for sentence in sentence_list]
+
+        self._set_max_length_in_tokenizer(max_length)
+        try:
+            out = batch_fn(sentence_list, normalize)
+        finally:
+            self._set_max_length_in_tokenizer(self.max_length)
 
         if was_single:
             return out[0]

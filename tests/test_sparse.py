@@ -328,9 +328,9 @@ def test_encode_batches_match_single_batch(mock_sparse_model: SparseStaticModel,
     """Test that batching does not change the output, and a single sentence gives one row."""
     sentences = ["word1", "word2 word3", "word3", "word1 word1"]
     encode = getattr(mock_sparse_model, method)
-    batched = encode(sentences, batch_size=3)
-    unbatched = encode(sentences, batch_size=1024)
-    assert np.allclose(batched.toarray(), unbatched.toarray())
+    unbatched = encode(sentences)
+    separately = [encode(sentence) for sentence in sentences]
+    assert np.allclose(np.vstack([row.toarray() for row in separately]), unbatched.toarray())
 
     single = encode("word1")
     assert isinstance(single, csr_matrix)
