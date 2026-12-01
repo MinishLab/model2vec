@@ -8,6 +8,7 @@ for extra_dependency in get_package_extras("model2vec", _REQUIRED_EXTRA):
     importable(extra_dependency, _REQUIRED_EXTRA)
 
 import json
+import math
 import shutil
 from collections.abc import Callable, Sequence
 from logging import getLogger
@@ -168,8 +169,9 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         """Validate k1 and update the config.
 
         :param value: The new k1 value.
-        :raises ValueError: If k1 is not positive.
+        :raises ValueError: If k1 is not positive and finite.
         """
+        _check_finite("k1", value)
         if not value > 0:
             raise ValueError(f"k1 must be positive, but got {value}.")
         self._k1 = value
@@ -182,7 +184,11 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
 
     @norm_coefficient.setter
     def norm_coefficient(self, value: float) -> None:
-        """Update the config and reset the query weights."""
+        """Validate the norm coefficient, update the config and reset the query weights.
+
+        :param value: The new norm coefficient.
+        """
+        _check_finite("norm_coefficient", value)
         self._norm_coefficient = value
         self._query_weights = None
         self._update_config("norm_coefficient", value)
@@ -194,7 +200,11 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
 
     @length_exponent.setter
     def length_exponent(self, value: float) -> None:
-        """Update the config."""
+        """Validate the length exponent and update the config.
+
+        :param value: The new length exponent.
+        """
+        _check_finite("length_exponent", value)
         self._length_exponent = value
         self._update_config("length_exponent", value)
 
@@ -470,6 +480,17 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         bag.data = np.sqrt(bag.data) * self.query_weights[bag.indices]
         bag.eliminate_zeros()
         return _maybe_normalize(bag, normalize)
+
+
+def _check_finite(name: str, value: float) -> None:
+    """Raise if a parameter is NaN or infinite.
+
+    :param name: The name of the parameter.
+    :param value: The value of the parameter.
+    :raises ValueError: If the value is NaN or infinite.
+    """
+    if not math.isfinite(value):
+        raise ValueError(f"{name} must be finite, but got {value}.")
 
 
 def _csr_shape(matrix: csr_matrix) -> tuple[int, int]:

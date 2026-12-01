@@ -292,12 +292,35 @@ def test_query_tokens_with_zero_weight_are_dropped(mock_tokenizer: Tokenizer) ->
     assert out.indices.tolist() == [1]
 
 
-@pytest.mark.parametrize("k1", [0.0, -1.0, float("nan")])
+@pytest.mark.parametrize("k1", [0.0, -1.0])
 def test_non_positive_k1_raises(mock_sparse_model: SparseStaticModel, k1: float) -> None:
     """Test that k1 must be positive."""
     with pytest.raises(ValueError, match="k1 must be positive"):
         mock_sparse_model.k1 = k1
     assert mock_sparse_model.k1 == K1
+
+
+@pytest.mark.parametrize("name", ["k1", "norm_coefficient", "length_exponent"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), -float("inf")])
+def test_non_finite_parameters_raise(mock_sparse_model: SparseStaticModel, name: str, value: float) -> None:
+    """Test that the parameters must be finite, and that a rejected value leaves the model and config unchanged."""
+    old_value = getattr(mock_sparse_model, name)
+    with pytest.raises(ValueError, match=f"{name} must be finite"):
+        setattr(mock_sparse_model, name, value)
+    assert getattr(mock_sparse_model, name) == old_value
+    assert mock_sparse_model.config[name] == old_value
+
+
+def test_non_finite_parameter_in_config_raises(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
+    """Test that loading a config with a non-finite parameter raises."""
+    mock_sparse_model.save_pretrained(tmp_path)
+    config_path = tmp_path / "config.json"
+    config = json.loads(config_path.read_text())
+    config["k1"] = float("inf")
+    config_path.write_text(json.dumps(config))
+
+    with pytest.raises(ValueError, match="k1 must be finite"):
+        SparseStaticModel.from_pretrained(tmp_path)
 
 
 def test_codes_are_read_only(mock_sparse_model: SparseStaticModel) -> None:
