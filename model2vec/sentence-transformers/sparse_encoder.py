@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, cast
 
+import numpy as np
 import torch
+from scipy.sparse import csr_matrix
 from sentence_transformers.base.modality_types import PairInput, SingleInput
 from sentence_transformers.base.modules import InputModule
 from transformers import PreTrainedTokenizerFast
@@ -14,6 +16,8 @@ _TASKS = (None, "query", "document")
 
 
 class SparseStaticEmbedding(InputModule):
+    forward_kwargs = {"max_active_dims"}
+
     def __init__(self, model: SparseStaticModel) -> None:
         """A Sentence Transformers input module that encodes texts with a SparseStaticModel.
 
@@ -64,15 +68,22 @@ class SparseStaticEmbedding(InputModule):
         texts = self._prepend_prompt(texts, prompt) if prompt else list(texts)
         return {"texts": texts, "task": task}
 
-    def forward(self, features: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+    def forward(self, features: dict[str, Any], max_active_dims: int | None = None, **kwargs: Any) -> dict[str, Any]:
         """Encode the texts as queries or documents.
 
         :param features: The texts and the task, as returned by `preprocess`.
+        :param max_active_dims: The maximum number of active dimensions per vector. If passed, the vectors are
+            returned as a dense tensor, which Sentence Transformers then prunes to the top `max_active_dims` values.
         :param **kwargs: Any additional arguments. These are ignored.
-        :return: The features, with the sparse vectors as a dense tensor under `sentence_embedding`.
+        :return: The features, with the vectors under `sentence_embedding` as a sparse COO tensor, or as a dense
+            tensor if `max_active_dims` is passed.
         """
         encode = self.model.encode_query if features["task"] == "query" else self.model.encode_document
-        features["sentence_embedding"] = torch.from_numpy(encode(features["texts"]).toarray())
+        encoded = encode(features["texts"])
+        if max_active_dims is not None:
+            features["sentence_embedding"] = torch.from_numpy(encoded.toarray())
+        else:
+            features["sentence_embedding"] = _csr_to_torch(encoded)
         return features
 
     def save(self, output_path: str, *args: Any, safe_serialization: bool = True, **kwargs: Any) -> None:
@@ -119,3 +130,10 @@ class SparseStaticEmbedding(InputModule):
         if folder is None:
             raise ValueError(f"Could not find a sparse model at `{model_name_or_path}`.")
         return cls(SparseStaticModel.from_pretrained(folder, force_download=False))
+
+
+def _csr_to_torch(matrix: csr_matrix) -> torch.Tensor:
+    """Convert a CSR matrix to a coalesced sparse COO tensor."""
+    coo = matrix.tocoo()
+    indices = torch.from_numpy(np.vstack([coo.row, coo.col]).astype(np.int64))
+    return torch.sparse_coo_tensor(indices, torch.from_numpy(coo.data), size=coo.shape).coalesce()
