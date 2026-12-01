@@ -380,7 +380,7 @@ def test_save_and_load_roundtrip(mock_sparse_model: SparseStaticModel, tmp_path:
 
 
 def test_save_stores_csr_arrays(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
-    """Test the on-disk format: CSR arrays, shape in the header, no modules.json."""
+    """Test the on-disk format: CSR arrays, shape in the header, and the Sentence Transformers files."""
     mock_sparse_model.save_pretrained(tmp_path)
 
     with safetensors.safe_open(tmp_path / "model.safetensors", framework="numpy") as f:
@@ -402,14 +402,20 @@ def test_save_stores_csr_arrays(mock_sparse_model: SparseStaticModel, tmp_path: 
     assert config["length_exponent"] == mock_sparse_model.length_exponent
     assert config["embedding_dtype"] == "float64"
     assert "sparse" not in config
-    assert not (tmp_path / "modules.json").exists()
+
+    modules = json.loads((tmp_path / "modules.json").read_text())
+    assert modules == [{"idx": 0, "name": "0", "path": "", "type": "sparse_encoder.SparseStaticEmbedding"}]
+    assert (tmp_path / "sparse_encoder.py").exists()
+    st_config = json.loads((tmp_path / "config_sentence_transformers.json").read_text())
+    assert st_config == {"model_type": "SparseEncoder", "similarity_fn_name": "dot"}
 
 
 def test_save_model_card(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
-    """Test that the model card shows how to load the model as a sparse model."""
+    """Test that the model card shows how to load the model as a sparse model and as a SparseEncoder."""
     mock_sparse_model.save_pretrained(tmp_path, model_name="sparse-model")
     readme = (tmp_path / "README.md").read_text()
     assert 'SparseStaticModel.from_pretrained("sparse-model")' in readme
+    assert 'SparseEncoder("sparse-model", trust_remote_code=True)' in readme
     assert "from model2vec import StaticModel" not in readme
 
 

@@ -8,6 +8,7 @@ for extra_dependency in get_package_extras("model2vec", _REQUIRED_EXTRA):
     importable(extra_dependency, _REQUIRED_EXTRA)
 
 import json
+import shutil
 from collections.abc import Callable, Sequence
 from logging import getLogger
 from pathlib import Path
@@ -29,6 +30,11 @@ from model2vec.types import _UNSET, SparseStaticModelConfig, _UnsetType
 from model2vec.utils import SafeOpenProtocol
 
 logger = getLogger(__name__)
+
+_SENTENCE_TRANSFORMERS_MODULE_FILE = Path(__file__).parent / "sentence-transformers" / "sparse_encoder.py"
+_SENTENCE_TRANSFORMERS_MODULE_TYPE = f"{_SENTENCE_TRANSFORMERS_MODULE_FILE.stem}.SparseStaticEmbedding"
+_SENTENCE_TRANSFORMERS_MODULES = [{"idx": 0, "name": "0", "path": "", "type": _SENTENCE_TRANSFORMERS_MODULE_TYPE}]
+_SENTENCE_TRANSFORMERS_CONFIG = {"model_type": "SparseEncoder", "similarity_fn_name": "dot"}
 
 
 class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
@@ -199,10 +205,30 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         shape (rows + 1,), `embeddings.indices`, an int32 array of column indices of shape (nnz,), and
         `embeddings.data`, an array of values of shape (nnz,). The shape of the matrix is stored in the
         safetensors header as `embeddings.shape`.
+        The folder also contains `modules.json` and `config_sentence_transformers.json`, so that it can be loaded
+        as a Sentence Transformers `SparseEncoder`.
 
         :param path: The path to save to.
         :param model_name: The model name to use in the Model Card.
         :param subfolder: The subfolder to save to.
+        """
+        self._save(Path(path), model_name=model_name, subfolder=subfolder, sentence_transformers_files=True)
+
+    def _save(
+        self,
+        path: Path,
+        *,
+        model_name: str | None = None,
+        subfolder: str | None = None,
+        sentence_transformers_files: bool,
+    ) -> None:
+        """Save the sparse model, with or without the model card and the Sentence Transformers files.
+
+        :param path: The path to save to.
+        :param model_name: The model name to use in the Model Card.
+        :param subfolder: The subfolder to save to.
+        :param sentence_transformers_files: Whether to write the model card, `modules.json`,
+            `config_sentence_transformers.json` and the source file of the Sentence Transformers module.
         """
         from model2vec.persistence import save_folder
 
@@ -210,18 +236,24 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         config = {**self.config, "embedding_dtype": self.embedding_dtype}
 
         save_folder(
-            folder_path=Path(path),
+            folder_path=path,
             tensors=tensors,
             tokenizer=self.tokenizer,
             config=config,
+            modules=_SENTENCE_TRANSFORMERS_MODULES if sentence_transformers_files else None,
+            create_model_card=sentence_transformers_files,
             subfolder=subfolder,
             tensor_metadata=tensor_metadata,
+            sentence_transformers_config=_SENTENCE_TRANSFORMERS_CONFIG if sentence_transformers_files else None,
             base_model_name=self.base_model_name,
             language=self.language,
             model_name=model_name,
             template_path="sparse_model_card_template.md",
-            tags=["embeddings", "static-embeddings", "sparse"],
+            tags=["embeddings", "static-embeddings", "sparse", "sentence-transformers", "sparse-encoder"],
         )
+        if sentence_transformers_files:
+            folder = path / subfolder if subfolder else path
+            shutil.copyfile(_SENTENCE_TRANSFORMERS_MODULE_FILE, folder / _SENTENCE_TRANSFORMERS_MODULE_FILE.name)
 
     @classmethod
     def from_pretrained(

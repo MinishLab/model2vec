@@ -89,9 +89,10 @@ def save_folder(
     create_model_card: bool = True,
     subfolder: str | None = None,
     tensor_metadata: dict[str, str] | None = None,
+    sentence_transformers_config: Mapping[str, Any] | None = None,
     **kwargs: Any,
 ) -> None:
-    """Save tensors, a tokenizer, a config, and optionally modules.json and a model card to a folder.
+    """Save tensors, a tokenizer, a config, and optionally Sentence Transformers files and a model card to a folder.
 
     :param folder_path: The path to the folder.
     :param tensors: The tensors to store in `model.safetensors`.
@@ -101,6 +102,8 @@ def save_folder(
     :param create_model_card: Whether to create a model card.
     :param subfolder: The subfolder to save the model in.
     :param tensor_metadata: Metadata to store in the header of `model.safetensors`.
+    :param sentence_transformers_config: The contents of `config_sentence_transformers.json`. If None, no
+        `config_sentence_transformers.json` is written.
     :param **kwargs: Any additional arguments, passed to the model card.
     """
     folder_path = folder_path / subfolder if subfolder else folder_path
@@ -115,6 +118,10 @@ def save_folder(
     if modules is not None:
         with open(folder_path / "modules.json", "w") as modules_file:
             json.dump(modules, modules_file, indent=4)
+
+    if sentence_transformers_config is not None:
+        with open(folder_path / "config_sentence_transformers.json", "w") as st_config_file:
+            json.dump(dict(sentence_transformers_config), st_config_file, indent=4)
 
     logger.info(f"Saved model to {folder_path}")
 

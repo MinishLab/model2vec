@@ -45,6 +45,7 @@ license-files = []
 model2vec = [
     "assets/modelcards/model_card_template.md",
     "assets/modelcards/classifier_template.md",
+    "sentence-transformers/sparse_encoder.py",
     "py.typed"
 ]
 

@@ -31,7 +31,16 @@ documents = model.encode_document(["Example document"])
 scores = queries @ documents.T
 ```
 
-This model can only be loaded with `SparseStaticModel`; it cannot be loaded with `StaticModel` or Sentence Transformers.
+This model can also be loaded as a [Sentence Transformers](https://github.com/huggingface/sentence-transformers) `SparseEncoder`, which requires `model2vec[sparse]` to be installed:
+```python
+from sentence_transformers import SparseEncoder
+
+model = SparseEncoder("{{ model_name }}", trust_remote_code=True)
+
+queries = model.encode_query(["Example query"])
+documents = model.encode_document(["Example document"])
+scores = model.similarity(queries, documents)
+```
 
 ## Additional Resources
 
