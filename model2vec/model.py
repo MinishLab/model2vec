@@ -11,14 +11,19 @@ import numpy as np
 import numpy.typing as npt
 from tokenizers import Tokenizer
 
-from model2vec.base import _DEFAULT_NORMALIZE, DEFAULT_MAX_LENGTH, BaseStaticModel, PathLike
+from model2vec.base import DEFAULT_MAX_LENGTH, BaseStaticModel, PathLike
 from model2vec.quantization import DType, quantize_and_reduce_dim
 from model2vec.types import _UNSET, StaticModelConfig, _UnsetType
 
 logger = getLogger(__name__)
 
+_DEFAULT_NORMALIZE = False
+
 
 class StaticModel(BaseStaticModel[StaticModelConfig]):
+    _RUST_CACHES = ("_rust_backend",)
+    _rust_backend: tuple[tuple[np.ndarray, np.ndarray | None, np.ndarray | None], model2vec_rs.StaticModel] | None
+
     def __init__(
         self,
         vectors: np.ndarray,
@@ -58,11 +63,11 @@ class StaticModel(BaseStaticModel[StaticModelConfig]):
         super().__init__(
             tokenizer=tokenizer,
             config=cast(StaticModelConfig, config),
-            normalize=normalize,
             base_model_name=base_model_name,
             language=language,
             max_length=max_length,
         )
+        self.normalize = normalize
 
         if token_mapping is None and len(vectors) != len(self.tokens):
             raise ValueError(
@@ -74,28 +79,29 @@ class StaticModel(BaseStaticModel[StaticModelConfig]):
         self.weights = weights
         self.token_mapping = token_mapping
 
-    def __getstate__(self) -> dict[str, Any]:
-        """Get the state for pickling, without the Rust backend."""
-        state = vars(self).copy()
-        state.pop("_rust_backend", None)
-        return state
-
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Restore the state from pickling, keeping the arrays read-only."""
         for name in ("embedding", "weights", "token_mapping"):
             state[f"_{name}"] = _read_only(state.pop(f"_{name}", state.pop(name, None)))
         state["_tokenizer"] = state.pop("_tokenizer", state.pop("tokenizer", None))
+        for name in ("median_token_length", "unk_token_id"):
+            state.pop(name, None)
+        state.setdefault("_rust_backend", None)
         vars(self).update(state)
 
     @property
-    def tokenizer(self) -> Tokenizer:
-        """The tokenizer. Assign it again after changing it in place, so that `encode` uses the changes."""
-        return self._tokenizer
+    def normalize(self) -> bool:
+        """Get the normalize value.
 
-    @tokenizer.setter
-    def tokenizer(self, value: Tokenizer) -> None:
-        self._tokenizer = value
-        vars(self).pop("_rust_backend", None)
+        :return: The normalize value.
+        """
+        return self._normalize
+
+    @normalize.setter
+    def normalize(self, value: bool) -> None:
+        """Update the config."""
+        self._normalize = value
+        self._update_config("normalize", value)
 
     @property
     def embedding(self) -> np.ndarray:
@@ -133,7 +139,7 @@ class StaticModel(BaseStaticModel[StaticModelConfig]):
         :return: The Rust backend.
         """
         key = (self.embedding, self.weights, self.token_mapping)
-        cached = vars(self).get("_rust_backend")
+        cached = self._rust_backend
         if cached is not None and all(old is new for old, new in zip(cached[0], key)):
             return cached[1]
         embedding: npt.NDArray[np.float32] | npt.NDArray[np.int8]
@@ -157,6 +163,11 @@ class StaticModel(BaseStaticModel[StaticModelConfig]):
             self.weights = shared_weights
         self._rust_backend = ((self.embedding, self.weights, self.token_mapping), backend)
         return backend
+
+    @property
+    def rust_tokenizer(self) -> model2vec_rs.Tokenizer:
+        """The tokenizer of the Rust backend, which shares its state with the backend."""
+        return self._get_rust_backend().tokenizer
 
     @property
     def dim(self) -> int:
@@ -186,7 +197,7 @@ class StaticModel(BaseStaticModel[StaticModelConfig]):
         save_pretrained(
             folder_path=Path(path),
             embeddings=self.embedding,
-            tokenizer=self.tokenizer,
+            tokenizer=self._tokenizer_to_save(),
             config=self.config,
             base_model_name=self.base_model_name,
             language=self.language,
@@ -277,9 +288,11 @@ class StaticModel(BaseStaticModel[StaticModelConfig]):
         _warn_removed_arguments(kwargs)
         was_single = isinstance(sentences, str)
         sentence_list: list[str] = [sentences] if isinstance(sentences, str) else list(sentences)
-        ids = self._tokenize_truncated(sentence_list, max_length)
+        if not sentence_list:
+            return []
+        ids, offsets = self._tokenize_flat(sentence_list, max_length)
 
-        out = [self._encode_helper(id_list) if id_list else np.zeros((0, self.dim)) for id_list in ids]
+        out = np.split(self._encode_helper(ids), offsets[1:-1])
         if was_single:
             return out[0]
         return out
@@ -319,15 +332,15 @@ class StaticModel(BaseStaticModel[StaticModelConfig]):
             out = out.astype(self.embedding.dtype, copy=False)
         return out
 
-    def _encode_helper(self, id_list: list[int]) -> np.ndarray:
+    def _encode_helper(self, id_list: np.ndarray) -> np.ndarray:
         """Helper function to encode a list of ids.
 
         It retrieves the embeddings for the given list of ids, applying weights if available.
 
-        :param id_list: A list of token ids.
+        :param id_list: An array of token ids.
         :return: The embeddings for the given ids, as a sequence of vectors.
         """
-        id_list_remapped: list[int] | np.ndarray
+        id_list_remapped: np.ndarray
         if self.token_mapping is None:
             id_list_remapped = id_list
         else:

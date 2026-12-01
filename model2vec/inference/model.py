@@ -325,7 +325,7 @@ def _save_pipeline(pipeline: StaticModelPipeline, folder_path: str | Path) -> No
     save_pretrained(
         folder_path=folder_path,
         embeddings=model.embedding,
-        tokenizer=model.tokenizer,
+        tokenizer=model._tokenizer_to_save(),
         config=config,
         base_model_name=name,
         language=model.language,

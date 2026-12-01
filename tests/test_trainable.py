@@ -532,15 +532,14 @@ def test_max_length_is_not_capped_by_the_static_model(mock_vectors: np.ndarray, 
     """A trainer's `max_length` is its own: the static model's truncation must not cap it, in training or after export."""
     static = StaticModel(vectors=mock_vectors, tokenizer=mock_tokenizer, max_length=2)
     texts = ["word1 word2 word3 word1 word2 word3"]
-    assert len(static.tokenize(texts)[0]) == 2
 
     s = StaticModelForClassification.from_static_model(model=static, max_length=4)
     assert s.tokenize(texts).lengths.tolist() == [4]
     assert [len(row) for row in s._tokenize_ids(texts)] == [4]
-    assert len(s.to_static_model().tokenize(texts)[0]) == 4
+    assert s.to_static_model().max_length == 4
 
     # The static model keeps its own setting, and the trainer keeps its own once the static model changes.
-    assert len(static.tokenize(texts)[0]) == 2
+    assert static.max_length == 2
     static.max_length = None
     assert s.tokenize(texts).lengths.tolist() == [4]
 
@@ -564,7 +563,7 @@ def test_from_static_model_max_length_resolution(
     s = cls.from_static_model(model=static, **kwargs)
     assert s.max_length == expected_max_length
     assert [len(row) for row in s._tokenize_ids(texts)] == [expected_tokens]
-    assert len(s.to_static_model().tokenize(texts)[0]) == expected_tokens
+    assert s.to_static_model().max_length == expected_max_length
 
 
 def test_predict(mock_trained_pipeline: StaticModelForClassification) -> None:

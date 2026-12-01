@@ -7,30 +7,32 @@ from collections.abc import Sequence
 from logging import getLogger
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any, Generic, TypeVar, cast
+from typing import Any, ClassVar, Generic, TypeVar, cast
 
+import model2vec_rs
 import numpy as np
-from tokenizers import Encoding, Tokenizer
+from tokenizers import Tokenizer
 
-from model2vec.types import StaticModelConfig
+from model2vec.types import BaseStaticModelConfig
 
 PathLike = Path | str
 
 logger = getLogger(__name__)
 
 DEFAULT_MAX_LENGTH = 512
-_DEFAULT_NORMALIZE = False
 
 
-ConfigT = TypeVar("ConfigT", bound=StaticModelConfig)
+ConfigT = TypeVar("ConfigT", bound=BaseStaticModelConfig)
 
 
 class BaseStaticModel(ABC, Generic[ConfigT]):
+    _RUST_CACHES: ClassVar[tuple[str, ...]] = ("_rust_tokenizer",)
+    _rust_tokenizer: model2vec_rs.Tokenizer | None
+
     def __init__(
         self,
         tokenizer: Tokenizer,
         config: ConfigT | None = None,
-        normalize: bool = _DEFAULT_NORMALIZE,
         base_model_name: str | None = None,
         language: list[str] | None = None,
         max_length: int | None = DEFAULT_MAX_LENGTH,
@@ -41,8 +43,6 @@ class BaseStaticModel(ABC, Generic[ConfigT]):
             in place, assign it again (`model.tokenizer = model.tokenizer`) for `encode` to use the changes.
         :param config: Any metadata config. Stored as a copy, so mutating it afterwards does not affect
             the model, and vice versa.
-        :param normalize: Whether to normalize the embeddings. Defaults to False. This value is authoritative:
-            it is written to `config["normalize"]`, and any conflicting value already in `config` is overridden.
         :param base_model_name: The used base model name. Used for creating a model card.
         :param language: The language of the model. Used for creating a model card.
         :param max_length: The default maximum sequence length (in tokens) used by `encode` when its own
@@ -55,38 +55,55 @@ class BaseStaticModel(ABC, Generic[ConfigT]):
         self.tokens = tokens
 
         self.tokenizer = copy.deepcopy(tokenizer)
-        _disable_padding(self.tokenizer)
-        self.unk_token_id = _get_unk_token_id(self.tokenizer)
-
-        self.median_token_length = int(np.median([len(token) for token in self.tokens]))
         self.config: ConfigT = cast(ConfigT, {**config} if config is not None else {})
         self.base_model_name = base_model_name
         self.language = language
         self.max_length = max_length
-        self.normalize = normalize
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Get the state for pickling, without the Rust objects."""
+        state = vars(self).copy()
+        for name in self._RUST_CACHES:
+            state[name] = None
+        return state
 
     @property
     def tokenizer(self) -> Tokenizer:
-        """The tokenizer."""
+        """The tokenizer. Assign it again after changing it in place, so that encoding uses the changes."""
         return self._tokenizer
 
     @tokenizer.setter
     def tokenizer(self, value: Tokenizer) -> None:
         self._tokenizer = value
+        for name in self._RUST_CACHES:
+            setattr(self, name, None)
+
+    def _tokenizer_to_save(self) -> Tokenizer:
+        """Get a copy of the tokenizer that truncates to `max_length` tokens and does not pad."""
+        tokenizer = copy.deepcopy(self.tokenizer)
+        _disable_padding(tokenizer)
+        if self.max_length is None:
+            tokenizer.no_truncation()
+        else:
+            tokenizer.enable_truncation(self.max_length)
+        return tokenizer
 
     @property
-    def normalize(self) -> bool:
-        """Get the normalize value.
+    def rust_tokenizer(self) -> model2vec_rs.Tokenizer:
+        """The Rust tokenizer used for encoding, built from `tokenizer` and rebuilt when it is assigned."""
+        if self._rust_tokenizer is None:
+            self._rust_tokenizer = model2vec_rs.Tokenizer.from_str(self.tokenizer.to_str())
+        return self._rust_tokenizer
 
-        :return: The normalize value.
-        """
-        return self._normalize
+    @property
+    def median_token_length(self) -> int:
+        """The median character length of the tokens in the vocabulary."""
+        return self.rust_tokenizer.median_token_length
 
-    @normalize.setter
-    def normalize(self, value: bool) -> None:
-        """Update the config."""
-        self._normalize = value
-        self._update_config("normalize", value)
+    @property
+    def unk_token_id(self) -> int | None:
+        """The id of the unk token, which is left out of tokenized sentences, or None if there is none."""
+        return self.rust_tokenizer.unk_token_id
 
     @property
     def max_length(self) -> int | None:
@@ -101,7 +118,6 @@ class BaseStaticModel(ABC, Generic[ConfigT]):
         """Update the config."""
         self._max_length = value
         self._update_config("max_length", value)
-        self._set_max_length_in_tokenizer(value)
 
     def _update_config(self, key: str, value: Any) -> None:
         """Write a value to the config, warning if it conflicts with the value already there."""
@@ -123,41 +139,22 @@ class BaseStaticModel(ABC, Generic[ConfigT]):
         """
 
     def tokenize(self, sentences: Sequence[str]) -> list[list[int]]:
-        """Tokenize a list of sentences.
+        """Tokenize a list of sentences into the token ids that `encode` uses, truncated to the model's `max_length`.
 
         :param sentences: The sentences to tokenize.
         :return: A list of list of tokens.
         """
-        encodings: list[Encoding] = self.tokenizer.encode_batch_fast(sentences, add_special_tokens=False)
+        ids, offsets = self._tokenize_flat(sentences, max_length=self.max_length)
+        return [ids[start:end].tolist() for start, end in zip(offsets[:-1].tolist(), offsets[1:].tolist())]
 
-        encodings_ids = [encoding.ids for encoding in encodings]
+    def _tokenize_flat(self, sentences: Sequence[str], max_length: int | None) -> tuple[np.ndarray, np.ndarray]:
+        """Tokenize sentences into flat token ids and offsets, as `model2vec_rs.Tokenizer.tokenize` does.
 
-        if self.unk_token_id is not None:
-            # NOTE: Remove the unknown token: necessary for word-level models.
-            encodings_ids = [
-                [token_id for token_id in token_ids if token_id != self.unk_token_id] for token_ids in encodings_ids
-            ]
-
-        return encodings_ids
-
-    def _tokenize_truncated(self, sentences: list[str], max_length: int | None) -> list[list[int]]:
-        """Tokenize sentences, truncated to `max_length` tokens, or not truncated if `max_length` is None."""
-        if max_length is not None:
-            m = max_length * self.median_token_length
-            sentences = [sentence[:m] for sentence in sentences]
-
-        self._set_max_length_in_tokenizer(max_length)
-        try:
-            return self.tokenize(sentences)
-        finally:
-            self._set_max_length_in_tokenizer(self.max_length)
-
-    def _set_max_length_in_tokenizer(self, max_length: int | None) -> None:
-        """Sets the max length in the tokenizer."""
-        if max_length is None:
-            self.tokenizer.no_truncation()
-        else:
-            self.tokenizer.enable_truncation(max_length)
+        :param sentences: The sentences to tokenize.
+        :param max_length: The maximum number of tokens per sentence, or None to not truncate.
+        :return: The token ids, and the offsets of each sentence's ids.
+        """
+        return self.rust_tokenizer.tokenize(list(sentences), max_length=max_length)
 
     def push_to_hub(
         self, repo_id: str, private: bool = False, token: str | None = None, subfolder: str | None = None

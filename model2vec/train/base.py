@@ -102,7 +102,6 @@ class BaseFinetuneable(nn.Module):
         self.embeddings = self.construct_embeddings()
         self._head: nn.Sequential | None = None if self.out_dim is None else self.construct_head()
         self.w = self.construct_weights()
-        # Truncation happens here through `max_length`; a StaticModel's tokenizer carries its own setting.
         self.tokenizer = copy.deepcopy(tokenizer)
         self.tokenizer.no_truncation()
         _disable_padding(self.tokenizer)
