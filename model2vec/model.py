@@ -1,31 +1,24 @@
 from __future__ import annotations
 
-import copy
-import json
 import warnings
 from collections.abc import Sequence
 from logging import getLogger
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any, Mapping, TypeVar, cast, overload
 
 import model2vec_rs
 import numpy as np
 import numpy.typing as npt
-from tokenizers import Encoding, Tokenizer
+from tokenizers import Tokenizer
 
+from model2vec.base import _DEFAULT_NORMALIZE, DEFAULT_MAX_LENGTH, BaseStaticModel, PathLike
 from model2vec.quantization import DType, quantize_and_reduce_dim
 from model2vec.types import _UNSET, StaticModelConfig, _UnsetType
 
-PathLike = Path | str
-
 logger = getLogger(__name__)
 
-DEFAULT_MAX_LENGTH = 512
-_DEFAULT_NORMALIZE = False
 
-
-class StaticModel:
+class StaticModel(BaseStaticModel[StaticModelConfig]):
     def __init__(
         self,
         vectors: np.ndarray,
@@ -62,13 +55,18 @@ class StaticModel:
             `config` is overridden.
         :raises ValueError: if the number of tokens does not match the number of vectors.
         """
-        super().__init__()
-        tokens, _ = zip(*sorted(tokenizer.get_vocab().items(), key=lambda x: x[1]))
-        self.tokens = tokens
+        super().__init__(
+            tokenizer=tokenizer,
+            config=cast(StaticModelConfig, config),
+            normalize=normalize,
+            base_model_name=base_model_name,
+            language=language,
+            max_length=max_length,
+        )
 
-        if token_mapping is None and len(vectors) != len(tokens):
+        if token_mapping is None and len(vectors) != len(self.tokens):
             raise ValueError(
-                f"Number of tokens ({len(tokens)}) does not match number of vectors ({len(vectors)}). "
+                f"Number of tokens ({len(self.tokens)}) does not match number of vectors ({len(vectors)}). "
                 "Please provide a token mapping or ensure the number of tokens matches the number of vectors."
             )
 
@@ -76,20 +74,9 @@ class StaticModel:
         self.weights = weights
         self.token_mapping = token_mapping
 
-        self.tokenizer = copy.deepcopy(tokenizer)
-        _disable_padding(self.tokenizer)
-        self.unk_token_id = _get_unk_token_id(self.tokenizer)
-
-        self.median_token_length = int(np.median([len(token) for token in self.tokens]))
-        self.config: StaticModelConfig = cast(StaticModelConfig, {**config}) if config is not None else {}
-        self.base_model_name = base_model_name
-        self.language = language
-        self.max_length = max_length
-        self.normalize = normalize
-
     def __getstate__(self) -> dict[str, Any]:
         """Get the state for pickling, without the Rust backend."""
-        state = self.__dict__.copy()
+        state = vars(self).copy()
         state.pop("_rust_backend", None)
         return state
 
@@ -98,7 +85,7 @@ class StaticModel:
         for name in ("embedding", "weights", "token_mapping"):
             state[f"_{name}"] = _read_only(state.pop(f"_{name}", state.pop(name, None)))
         state["_tokenizer"] = state.pop("_tokenizer", state.pop("tokenizer", None))
-        self.__dict__.update(state)
+        vars(self).update(state)
 
     @property
     def tokenizer(self) -> Tokenizer:
@@ -108,7 +95,7 @@ class StaticModel:
     @tokenizer.setter
     def tokenizer(self, value: Tokenizer) -> None:
         self._tokenizer = value
-        self.__dict__.pop("_rust_backend", None)
+        vars(self).pop("_rust_backend", None)
 
     @property
     def embedding(self) -> np.ndarray:
@@ -146,7 +133,7 @@ class StaticModel:
         :return: The Rust backend.
         """
         key = (self.embedding, self.weights, self.token_mapping)
-        cached = self.__dict__.get("_rust_backend")
+        cached = vars(self).get("_rust_backend")
         if cached is not None and all(old is new for old, new in zip(cached[0], key)):
             return cached[1]
         embedding: npt.NDArray[np.float32] | npt.NDArray[np.int8]
@@ -175,45 +162,6 @@ class StaticModel:
     def dim(self) -> int:
         """Get the dimension of the model."""
         return self.embedding.shape[1]
-
-    @property
-    def normalize(self) -> bool:
-        """Get the normalize value.
-
-        :return: The normalize value.
-        """
-        return self._normalize
-
-    @normalize.setter
-    def normalize(self, value: bool) -> None:
-        """Update the config."""
-        config_normalize = self.config.get("normalize")
-        self._normalize = value
-        if config_normalize is not None and value != config_normalize:
-            logger.warning(
-                f"Set normalization to `{value}`, which does not match config value `{config_normalize}`. Updating config."
-            )
-        self.config["normalize"] = value
-
-    @property
-    def max_length(self) -> int | None:
-        """Get the max_length value.
-
-        :return: The max_length value.
-        """
-        return self._max_length
-
-    @max_length.setter
-    def max_length(self, value: int | None) -> None:
-        """Update the config."""
-        config_max_length = self.config.get("max_length")
-        self._max_length = value
-        if config_max_length is not None and value != config_max_length:
-            logger.warning(
-                f"Set max_length to `{value}`, which does not match config value `{config_max_length}`. Updating config."
-            )
-        self.config["max_length"] = value
-        self._set_max_length_in_tokenizer(value)
 
     @property
     def embedding_dtype(self) -> str:
@@ -247,24 +195,6 @@ class StaticModel:
             weights=self.weights,
             mapping=self.token_mapping,
         )
-
-    def tokenize(self, sentences: Sequence[str]) -> list[list[int]]:
-        """Tokenize a list of sentences.
-
-        :param sentences: The sentences to tokenize.
-        :return: A list of list of tokens.
-        """
-        encodings: list[Encoding] = self.tokenizer.encode_batch_fast(sentences, add_special_tokens=False)
-
-        encodings_ids = [encoding.ids for encoding in encodings]
-
-        if self.unk_token_id is not None:
-            # NOTE: Remove the unknown token: necessary for word-level models.
-            encodings_ids = [
-                [token_id for token_id in token_ids if token_id != self.unk_token_id] for token_ids in encodings_ids
-            ]
-
-        return encodings_ids
 
     @classmethod
     def from_pretrained(
@@ -314,13 +244,6 @@ class StaticModel:
             force_download=force_download,
         )
 
-    def _set_max_length_in_tokenizer(self, max_length: int | None) -> None:
-        """Sets the max length in the tokenizer."""
-        if max_length is None:
-            self.tokenizer.no_truncation()
-        else:
-            self.tokenizer.enable_truncation(max_length)
-
     @overload
     def encode_as_sequence(self, sentences: str, *, max_length: int | None = None, **kwargs: Any) -> np.ndarray: ...
 
@@ -354,15 +277,7 @@ class StaticModel:
         _warn_removed_arguments(kwargs)
         was_single = isinstance(sentences, str)
         sentence_list: list[str] = [sentences] if isinstance(sentences, str) else list(sentences)
-        if max_length is not None:
-            m = max_length * self.median_token_length
-            sentence_list = [sentence[:m] for sentence in sentence_list]
-
-        self._set_max_length_in_tokenizer(max_length)
-        try:
-            ids = self.tokenize(sentence_list)
-        finally:
-            self._set_max_length_in_tokenizer(self.max_length)
+        ids = self._tokenize_truncated(sentence_list, max_length)
 
         out = [self._encode_helper(id_list) if id_list else np.zeros((0, self.dim)) for id_list in ids]
         if was_single:
@@ -422,25 +337,6 @@ class StaticModel:
             emb = emb * self.weights[id_list][:, None]
 
         return emb
-
-    def push_to_hub(
-        self, repo_id: str, private: bool = False, token: str | None = None, subfolder: str | None = None
-    ) -> None:
-        """Push the model to the huggingface hub.
-
-        NOTE: you need to pass a token if you are pushing a private model.
-
-        :param repo_id: The repo id to push to.
-        :param private: Whether the repo, if created is set to private.
-            If the repo already exists, this doesn't change the visibility.
-        :param token: The huggingface token to use.
-        :param subfolder: The subfolder to push to.
-        """
-        from model2vec.persistence import push_folder_to_hub
-
-        with TemporaryDirectory() as temp_dir:
-            self.save_pretrained(temp_dir, model_name=repo_id)
-            push_folder_to_hub(Path(temp_dir), subfolder=subfolder, repo_id=repo_id, private=private, token=token)
 
 
 def quantize_model(
@@ -544,28 +440,6 @@ def _loading_helper(
         quantize_to=quantize_to,
         dimensionality=dimensionality,
     )
-
-
-def _disable_padding(tokenizer: Tokenizer) -> None:
-    """Stop the tokenizer from padding, while keeping its pad token."""
-    padding = tokenizer.padding
-    if padding is not None:
-        tokenizer.enable_padding(
-            pad_id=padding["pad_id"], pad_token=padding["pad_token"], pad_type_id=padding["pad_type_id"], length=0
-        )
-
-
-def _get_unk_token_id(tokenizer: Tokenizer) -> int | None:
-    """Get the unk token id."""
-    model = tokenizer.model
-    # Wordpiece + BPE + Word level
-    if hasattr(model, "unk_token"):
-        token = model.unk_token
-        if token is None:
-            return None
-        return tokenizer.token_to_id(token)
-    # Unigram
-    return json.loads(tokenizer.to_str())["model"].get("unk_id")
 
 
 _REMOVED_ARGUMENTS = ("batch_size", "show_progress_bar", "use_multiprocessing", "multiprocessing_threshold")

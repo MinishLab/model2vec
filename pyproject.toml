@@ -45,6 +45,7 @@ license-files = []
 model2vec = [
     "assets/modelcards/model_card_template.md",
     "assets/modelcards/classifier_template.md",
+    "sentence-transformers/sparse_encoder.py",
     "py.typed"
 ]
 
@@ -63,6 +64,7 @@ distill = ["torch", "transformers<5.4.0", "skeletoken>=0.6.0,<0.7.0"]
 onnx = ["onnx", "torch", "onnxruntime", "onnxscript", "skeletoken>=0.6.0,<0.7.0"]
 train = ["torch", "datasets>=4.0.0"]
 quantization = ["scikit-learn"]
+sparse = ["scipy"]
 integration = ["mteb"]
 tests = ["scikit-learn", "skops"]
 

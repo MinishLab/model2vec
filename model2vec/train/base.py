@@ -13,8 +13,9 @@ from tokenizers import Encoding, Tokenizer
 from torch import nn
 from tqdm import trange
 
+from model2vec.base import _disable_padding, _get_unk_token_id
 from model2vec.inference import StaticModelPipeline
-from model2vec.model import DEFAULT_MAX_LENGTH, PathLike, StaticModel, _disable_padding, _get_unk_token_id
+from model2vec.model import DEFAULT_MAX_LENGTH, PathLike, StaticModel
 from model2vec.train.dataset import (
     ColumnRows,
     PairDataset,

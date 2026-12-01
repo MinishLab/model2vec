@@ -19,6 +19,14 @@ class SafeOpenProtocol(Protocol):
         """Get a tensor."""
         ...  # pragma: no cover
 
+    def metadata(self) -> dict[str, str] | None:
+        """Get the metadata stored in the header."""
+        ...  # pragma: no cover
+
+    def keys(self) -> list[str]:
+        """Get the names of the stored tensors."""
+        ...  # pragma: no cover
+
 
 _MODULE_MAP = (("scikit-learn", "sklearn"),)
 _DIVIDERS = re.compile(r"[=<>!]+")

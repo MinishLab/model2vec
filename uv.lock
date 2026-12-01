@@ -1303,6 +1303,10 @@ quantization = [
     { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scikit-learn", version = "1.8.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
+sparse = [
+    { name = "scipy", version = "1.15.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "scipy", version = "1.17.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
+]
 tests = [
     { name = "scikit-learn", version = "1.7.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "scikit-learn", version = "1.8.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
@@ -1333,6 +1337,7 @@ requires-dist = [
     { name = "safetensors" },
     { name = "scikit-learn", marker = "extra == 'quantization'" },
     { name = "scikit-learn", marker = "extra == 'tests'" },
+    { name = "scipy", marker = "extra == 'sparse'" },
     { name = "setuptools", marker = "extra == 'dev'" },
     { name = "skeletoken", marker = "extra == 'distill'", specifier = ">=0.6.0,<0.7.0" },
     { name = "skeletoken", marker = "extra == 'onnx'", specifier = ">=0.6.0,<0.7.0" },
@@ -1344,7 +1349,7 @@ requires-dist = [
     { name = "tqdm" },
     { name = "transformers", marker = "extra == 'distill'", specifier = "<5.4.0" },
 ]
-provides-extras = ["dev", "distill", "onnx", "train", "quantization", "integration", "tests"]
+provides-extras = ["dev", "distill", "onnx", "train", "quantization", "sparse", "integration", "tests"]
 
 [[package]]
 name = "model2vec-rs"
