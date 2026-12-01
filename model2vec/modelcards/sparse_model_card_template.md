@@ -31,7 +31,11 @@ documents = model.encode_document(["Example document"])
 scores = queries @ documents.T
 ```
 
-This model can also be loaded as a [Sentence Transformers](https://github.com/huggingface/sentence-transformers) `SparseEncoder`, which requires `model2vec[sparse]` to be installed:
+This model can also be loaded as a [Sentence Transformers](https://github.com/huggingface/sentence-transformers) `SparseEncoder`. This requires Sentence Transformers in addition to `model2vec[sparse]`:
+```
+pip install model2vec[sparse] sentence-transformers
+```
+
 ```python
 from sentence_transformers import SparseEncoder
 

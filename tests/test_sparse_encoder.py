@@ -127,15 +127,33 @@ def test_encode_matches_sparse_model(encoder: SparseEncoder, sparse_model: Spars
     assert np.allclose(encoder.similarity(queries, documents).numpy(), expected_scores)
 
 
-def test_encode_single_and_dense(encoder: SparseEncoder, sparse_model: SparseStaticModel) -> None:
-    """Test encoding a single text, and encoding to a dense tensor."""
+def test_encode_single(encoder: SparseEncoder, sparse_model: SparseStaticModel) -> None:
+    """Test encoding a single text."""
     single = _tensor(encoder.encode_query("word1 word3"))
     assert single.shape == (sparse_model.dim,)
     assert np.allclose(_dense(single), sparse_model.encode_query("word1 word3").toarray()[0])
 
-    dense = _tensor(encoder.encode_document(DOCUMENTS, convert_to_sparse_tensor=False))
-    assert not dense.is_sparse
-    assert np.allclose(dense.numpy(), sparse_model.encode_document(DOCUMENTS).toarray())
+
+def test_forward_stays_sparse(sparse_model: SparseStaticModel) -> None:
+    """Test that forward returns a sparse tensor, also when a dense tensor is requested from encode."""
+    module = SparseStaticEmbedding(sparse_model)
+    out = module(module.preprocess(DOCUMENTS, task="document"))["sentence_embedding"]
+    assert out.is_sparse
+    assert out.is_coalesced()
+    assert out._nnz() == sparse_model.encode_document(DOCUMENTS).nnz
+
+    encoder = SparseEncoder(modules=[module], similarity_fn_name="dot")
+    encoded = _tensor(encoder.encode_document(DOCUMENTS, convert_to_sparse_tensor=False))
+    assert encoded.is_sparse
+    assert np.allclose(_dense(encoded), sparse_model.encode_document(DOCUMENTS).toarray())
+
+
+def test_encode_max_active_dims(encoder: SparseEncoder, sparse_model: SparseStaticModel) -> None:
+    """Test that max_active_dims keeps the largest values of each vector."""
+    out = _dense(encoder.encode_document(DOCUMENTS, max_active_dims=1))
+    expected = sparse_model.encode_document(DOCUMENTS).toarray()
+    assert ((out != 0).sum(axis=1) <= 1).all()
+    assert np.allclose(out.max(axis=1), expected.max(axis=1))
 
 
 def test_encode_with_prompt(encoder: SparseEncoder, sparse_model: SparseStaticModel) -> None:
