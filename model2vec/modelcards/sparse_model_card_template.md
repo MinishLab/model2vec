@@ -31,6 +31,8 @@ documents = model.encode_document(["Example document"])
 scores = queries @ documents.T
 ```
 
+This model can only be loaded with `SparseStaticModel`; it cannot be loaded with `StaticModel` or Sentence Transformers.
+
 ## Additional Resources
 
 - [Model2Vec Repo](https://github.com/MinishLab/model2vec)

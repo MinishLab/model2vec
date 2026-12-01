@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 SPARSE_INDPTR_KEY = "embeddings.indptr"
 SPARSE_INDICES_KEY = "embeddings.indices"
 SPARSE_DATA_KEY = "embeddings.data"
-SPARSE_SHAPE_KEY = "shape"
+SPARSE_SHAPE_KEY = "embeddings.shape"
 
 
 def save_pretrained(

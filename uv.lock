@@ -1269,7 +1269,6 @@ dependencies = [
     { name = "safetensors" },
     { name = "tokenizers" },
     { name = "tqdm" },
-    { name = "typing-extensions" },
 ]
 
 [package.optional-dependencies]
@@ -1349,7 +1348,6 @@ requires-dist = [
     { name = "torch", marker = "extra == 'train'" },
     { name = "tqdm" },
     { name = "transformers", marker = "extra == 'distill'", specifier = "<5.4.0" },
-    { name = "typing-extensions", specifier = ">=4.4.0" },
 ]
 provides-extras = ["dev", "distill", "onnx", "train", "quantization", "sparse", "integration", "tests"]
 

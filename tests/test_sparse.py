@@ -1,4 +1,6 @@
+import copy
 import json
+import pickle
 from pathlib import Path
 from typing import Any
 
@@ -9,7 +11,6 @@ from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
 
 from model2vec import StaticModel
-from model2vec.model import quantize_model
 from model2vec.sparse import SparseStaticModel
 
 K1 = 1.2
@@ -76,9 +77,7 @@ def test_initialization(
     assert model.embedding.shape == (5, 5)
     assert model.dim == 5
     assert len(model.tokens) == 5
-    assert model.weights is None
-    assert model.token_mapping is None
-    assert model.vocabulary_quantization is None
+    assert not isinstance(model, StaticModel)
     assert np.allclose(model.query_weights, np.diag(_CODES) ** NORM_COEFFICIENT)
     assert model.k1 == K1
     assert model.norm_coefficient == NORM_COEFFICIENT
@@ -293,10 +292,34 @@ def test_query_tokens_with_zero_weight_are_dropped(mock_tokenizer: Tokenizer) ->
     assert out.indices.tolist() == [1]
 
 
-def test_quantize_model_raises(mock_sparse_model: SparseStaticModel) -> None:
-    """Test that quantizing a sparse model raises."""
-    with pytest.raises(NotImplementedError, match="dense"):
-        quantize_model(mock_sparse_model, quantize_to="float16")
+@pytest.mark.parametrize("k1", [0.0, -1.0, float("nan")])
+def test_non_positive_k1_raises(mock_sparse_model: SparseStaticModel, k1: float) -> None:
+    """Test that k1 must be positive."""
+    with pytest.raises(ValueError, match="k1 must be positive"):
+        mock_sparse_model.k1 = k1
+    assert mock_sparse_model.k1 == K1
+
+
+def test_codes_are_read_only(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that the stored codes and query weights cannot be changed in place."""
+    for array in (
+        mock_sparse_model.embedding.data,
+        mock_sparse_model.embedding.indices,
+        mock_sparse_model.embedding.indptr,
+        mock_sparse_model.query_weights,
+    ):
+        with pytest.raises(ValueError, match="read-only"):
+            array[0] = 1
+
+
+def test_pickle_and_copy(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that a sparse model can be pickled and copied, and stays read-only."""
+    expected = mock_sparse_model.encode_query(["word1 word3"]).toarray()
+    for clone in (pickle.loads(pickle.dumps(mock_sparse_model)), copy.deepcopy(mock_sparse_model)):
+        assert isinstance(clone.embedding, csr_matrix)
+        assert not clone.embedding.data.flags.writeable
+        assert np.allclose(clone.encode_query(["word1 word3"]).toarray(), expected)
+        assert clone.k1 == K1
 
 
 @pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
@@ -338,12 +361,6 @@ def test_encode_batches_match_single_batch(mock_sparse_model: SparseStaticModel,
     assert np.allclose(single.toarray(), unbatched[0].toarray())
 
 
-def test_encode_as_sequence_not_implemented(mock_sparse_model: SparseStaticModel) -> None:
-    """Test that encode_as_sequence raises NotImplementedError."""
-    with pytest.raises(NotImplementedError):
-        mock_sparse_model.encode_as_sequence(["word1 word2"])
-
-
 def test_save_and_load_roundtrip(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
     """Test that saving and loading a sparse model preserves the matrix, query weights and config."""
     mock_sparse_model.save_pretrained(tmp_path)
@@ -363,7 +380,7 @@ def test_save_and_load_roundtrip(mock_sparse_model: SparseStaticModel, tmp_path:
 
 
 def test_save_stores_csr_arrays(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
-    """Test the on-disk format: CSR arrays and query weights, shape in the header, no modules.json."""
+    """Test the on-disk format: CSR arrays, shape in the header, no modules.json."""
     mock_sparse_model.save_pretrained(tmp_path)
 
     with safetensors.safe_open(tmp_path / "model.safetensors", framework="numpy") as f:
@@ -377,7 +394,7 @@ def test_save_stores_csr_arrays(mock_sparse_model: SparseStaticModel, tmp_path: 
         assert indices.shape == (nnz,)
         assert indices.dtype == np.int32
         assert f.get_tensor("embeddings.data").shape == (nnz,)
-        assert json.loads(f.metadata()["shape"]) == list(mock_sparse_model.embedding.shape)
+        assert json.loads(f.metadata()["embeddings.shape"]) == list(mock_sparse_model.embedding.shape)
 
     config = json.loads((tmp_path / "config.json").read_text())
     assert config["k1"] == mock_sparse_model.k1
@@ -404,7 +421,7 @@ def test_load_sparse_model_as_dense_raises(mock_sparse_model: SparseStaticModel,
 
 
 def test_save_and_load_non_canonical_matrix(mock_tokenizer: Tokenizer, tmp_path: Path) -> None:
-    """Test that a matrix with unsorted and duplicate entries round-trips without changing the model."""
+    """Test that a matrix with unsorted and duplicate entries is stored canonically, and round-trips."""
     rows = np.array([1, 1, 1, 3])
     cols = np.array([2, 1, 2, 3])
     data = np.array([0.25, 2.0, 0.25, 3.0])
@@ -422,9 +439,11 @@ def test_save_and_load_non_canonical_matrix(mock_tokenizer: Tokenizer, tmp_path:
 
     expected = np.zeros((5, 5))
     np.add.at(expected, (rows, cols), data)
+    assert np.allclose(model.embedding.toarray(), expected)
     assert np.allclose(loaded.embedding.toarray(), expected)
+    assert model.embedding.has_canonical_format
     assert loaded.embedding.has_canonical_format
-    assert not model.embedding.has_canonical_format
+    assert not codes.has_canonical_format
 
 
 def test_save_and_load_subfolder(mock_sparse_model: SparseStaticModel, tmp_path: Path) -> None:
