@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import copy
-import json
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from logging import getLogger
@@ -183,16 +182,3 @@ def _disable_padding(tokenizer: Tokenizer) -> None:
         tokenizer.enable_padding(
             pad_id=padding["pad_id"], pad_token=padding["pad_token"], pad_type_id=padding["pad_type_id"], length=0
         )
-
-
-def _get_unk_token_id(tokenizer: Tokenizer) -> int | None:
-    """Get the unk token id."""
-    model = tokenizer.model
-    # Wordpiece + BPE + Word level
-    if hasattr(model, "unk_token"):
-        token = model.unk_token
-        if token is None:
-            return None
-        return tokenizer.token_to_id(token)
-    # Unigram
-    return json.loads(tokenizer.to_str())["model"].get("unk_id")

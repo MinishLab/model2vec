@@ -5,15 +5,15 @@ import logging
 from collections.abc import Sequence, Sized
 from typing import Any, TypeVar
 
+import model2vec_rs
 import numpy as np
 import torch
 from datasets import Column, DatasetDict, IterableColumn, IterableDataset, IterableDatasetDict
 from datasets import Dataset as HFDataset
-from tokenizers import Encoding, Tokenizer
+from tokenizers import Tokenizer
 from torch import nn
 from tqdm import trange
 
-from model2vec.base import _disable_padding, _get_unk_token_id
 from model2vec.inference import StaticModelPipeline
 from model2vec.model import DEFAULT_MAX_LENGTH, PathLike, StaticModel
 from model2vec.train.dataset import (
@@ -103,24 +103,43 @@ class BaseFinetuneable(nn.Module):
         self._head: nn.Sequential | None = None if self.out_dim is None else self.construct_head()
         self.w = self.construct_weights()
         self.tokenizer = copy.deepcopy(tokenizer)
-        self.tokenizer.no_truncation()
-        _disable_padding(self.tokenizer)
-        self.unk_token_id = _get_unk_token_id(self.tokenizer)
+
+    def __getstate__(self) -> dict[str, Any]:
+        """Get the state for pickling, without the Rust tokenizer."""
+        state = super().__getstate__()
+        state["_rust_tokenizer"] = None
+        return state
+
+    @property
+    def tokenizer(self) -> Tokenizer:
+        """The tokenizer. Assign it again after changing it in place, so that tokenizing uses the changes."""
+        return self._tokenizer
+
+    @tokenizer.setter
+    def tokenizer(self, value: Tokenizer) -> None:
+        self._tokenizer = value
+        self._rust_tokenizer: model2vec_rs.Tokenizer | None = None
+
+    @property
+    def rust_tokenizer(self) -> model2vec_rs.Tokenizer:
+        """The Rust tokenizer used for tokenizing, built from `tokenizer` and rebuilt when it is assigned."""
+        if self._rust_tokenizer is None:
+            self._rust_tokenizer = model2vec_rs.Tokenizer.from_str(self.tokenizer.to_str())
+        return self._rust_tokenizer
+
+    @property
+    def unk_token_id(self) -> int | None:
+        """The id of the unk token, which is left out of tokenized texts, or None if there is none."""
+        return self.rust_tokenizer.unk_token_id
 
     def _tokenize_ids(self, texts: Sequence[str]) -> list[list[int]]:
-        """Tokenize texts into lists of token ids, dropping unknown tokens and truncating to `max_length` tokens.
+        """Tokenize texts into lists of token ids, as `StaticModel.tokenize` does with this `max_length`.
 
         :param texts: The texts to tokenize.
         :return: The token ids of each text.
         """
-        if self.max_length is not None:
-            truncate_length = self.max_length * 10
-            texts = [text[:truncate_length] for text in texts]
-        encoded: list[Encoding] = self.tokenizer.encode_batch_fast(texts, add_special_tokens=False)
-        ids = [encoding.ids for encoding in encoded]
-        if self.unk_token_id is not None:
-            ids = [[token_id for token_id in token_ids if token_id != self.unk_token_id] for token_ids in ids]
-        return [token_ids[: self.max_length] for token_ids in ids]
+        ids, offsets = self.rust_tokenizer.tokenize(list(texts), max_length=self.max_length)
+        return [ids[start:end].tolist() for start, end in zip(offsets[:-1].tolist(), offsets[1:].tolist())]
 
     def _to_targets(self, labels: Any) -> torch.Tensor:
         """Turn a batch of labels, such as vectors, into a float tensor of targets."""
