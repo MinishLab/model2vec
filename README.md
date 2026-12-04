@@ -27,7 +27,7 @@
 
 
 
-Model2Vec is a library for static models: dense embeddings, sparse retrieval and classifiers that look up a vector per token instead of running a transformer. They're up to 30,000 times faster than transformer-based embeddings on a CPU, and small enough to ship anywhere. Our [best dense model](https://huggingface.co/minishlab/blink-8M) is the strongest static embedding model in the world, and our [sparse model](https://huggingface.co/minishlab/shimmer) is a drop-in replacement for BM25 that outperforms it on most retrieval benchmarks. See our [results](results/README.md) or read our [docs](https://minish.ai/packages/model2vec/introduction).
+Model2Vec is a library for static models: dense embeddings, sparse retrieval and classifiers that look up a vector per token instead of running a transformer. They're up to 30,000 times faster than transformer-based embeddings on a CPU, and small enough to ship anywhere. Our [dense models](https://huggingface.co/collections/minishlab/blink) are the strongest static embedding models in the world, and our [sparse model](https://huggingface.co/minishlab/shimmer) is a drop-in replacement for BM25 that outperforms it on most retrieval benchmarks. See our [results](results/README.md) or read our [docs](https://minish.ai/packages/model2vec/introduction).
 
 
 ## Quickstart
