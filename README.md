@@ -27,7 +27,7 @@
 
 
 
-Model2Vec is a library for static models: dense embeddings, sparse retrieval and classifiers that look up a vector per token instead of running a transformer. They're small enough to ship anywhere and fast enough to encode large corpora on a CPU. Our [best dense model](https://huggingface.co/minishlab/blink-8M) is the strongest static embedding model we know of, and our sparse model is a drop-in replacement for BM25. See our [results](results/README.md) or read our [docs](https://minish.ai/packages/model2vec/introduction).
+Model2Vec is a library for static models: dense embeddings, sparse retrieval and classifiers that look up a vector per token instead of running a transformer. They're up to 30,000 times faster than transformer-based embeddings on a CPU, and small enough to ship anywhere. Our [best dense model](https://huggingface.co/minishlab/blink-8M) is the strongest static embedding model in the world, and our sparse model is a drop-in replacement for BM25 that outperforms it on most retrieval benchmarks. See our [results](results/README.md) or read our [docs](https://minish.ai/packages/model2vec/introduction).
 
 
 ## Quickstart
@@ -107,10 +107,11 @@ Trained models run without `torch`. For advanced usage, see our [training docs](
 ## Main Features
 
 - **Dense and sparse models**: dense embeddings for semantic search, classification and clustering, and sparse models for inverted-index retrieval as a replacement for BM25.
+- **Multilingual and code**: [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) reaches 99% of the performance of [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) on MMTEB, and [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M) outperforms BM25 on code retrieval (CoIR). See our [results](results/README.md).
 - **Small**: our [best dense model](https://huggingface.co/minishlab/blink-8M) has 7.7M parameters and is ~30 MB on disk. Our sparse model has 76k parameters and is under 1 MB.
 - **Fast on CPU**: encoding is a token lookup and a sum, done in Rust by [model2vec-rs](https://github.com/MinishLab/model2vec-rs).
 - **Lightweight dependencies**: the base package needs no `torch` or `transformers`, just `numpy`, `tokenizers` and the Rust backend.
-- **Fine-tuning**: fine-tune models for classification, similarity, regression or pair similarity, and run them without `torch`.
+- **Fine-tuning**: fine-tune models for classification, similarity, regression or pair similarity, and run them without `torch`. A fine-tuned classifier scores within 1 point of a fully fine-tuned [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) over 26 datasets, while running about 300 times faster (see our [training results](results/README.md#training-results)).
 - **Integrations**: load models directly in [Sentence Transformers](https://github.com/UKPLab/sentence-transformers) and [LangChain](https://github.com/langchain-ai/langchain), and share them on the HuggingFace hub with `from_pretrained` and `push_to_hub`. See our [integrations docs](https://minish.ai/packages/model2vec/integrations).
 
 ## Documentation
@@ -137,9 +138,9 @@ These models are available on the [HuggingFace hub](https://huggingface.co/minis
 ## Results
 
 We have performed extensive experiments to evaluate the performance of Model2Vec models. The results are documented in the [results](results/README.md) folder:
-- [MTEB Results](results/README.md#mteb-results)
-- [MMTEB Results](results/README.md#mmteb-results)
-- [Retrieval Results](results/README.md#retrieval-results)
+- [MTEB Results](results/README.md#mteb-results-english)
+- [MMTEB Results](results/README.md#mmteb-results-multilingual)
+- [CoIR Results](results/README.md#coir-results-code)
 - [Training Results](results/README.md#training-results)
 
 ## Acknowledgements

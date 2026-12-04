@@ -3,24 +3,28 @@
 This document contains the results of the Model2Vec project. The results are presented in the following sections:
 - [MTEB Results (English)](#mteb-results-english)
 - [MMTEB Results (Multilingual)](#mmteb-results-multilingual)
-- [Retrieval Results](#retrieval-results)
+- [CoIR Results (Code)](#coir-results-code)
 - [Training Results](#training-results)
 
 ## MTEB Results (English)
 
-Model2Vec is evaluated on MTEB. The results are shown in the table below.
+Model2Vec is evaluated on [MTEB(eng, v2)](https://github.com/embeddings-benchmark/mteb) (41 tasks). Models are ranked by the mean over tasks. The results are shown in the table below.
 
-Note: The `blink`, `potion` and `M2V` models are our static models.
+Every static model is evaluated at 256 dimensions. Models with more dimensions are truncated to their first 256 dimensions and use L2 normalized embeddings, even if the original model did not have normalization. all-MiniLM-L6-v2 (384 dimensions) and GloVe (300 dimensions) are shown at their native size as references.
 
-| Model                  |   Avg (MTEB) |   Class |   Clust |   PairClass |   Rank |    Ret |    STS |    Sum |
-|:-----------------------|-------------:|--------:|--------:|------------:|-------:|-------:|-------:|-------:|
-| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)        | 55.93      | 69.25  | 44.90  | 82.37     | 47.14  | 42.92  | 78.95  | 25.96  |
-| [blink-8M](https://huggingface.co/minishlab/blink-8m)                                    | 55.35      | 67.88  | 41.49  | 78.42     | 43.12  | 38.86  | 73.56  | 22.48  |
-| [potion-base-32M](https://huggingface.co/minishlab/potion-base-32M)                     | 52.13      | 71.70  | 41.25  | 78.17     | 42.45  | 32.67  | 73.93  | 24.74  |
-| [potion-base-8M](https://huggingface.co/minishlab/potion-base-8M)                       | 51.08      | 70.34  | 39.74  | 76.62     | 41.79  | 31.11  | 72.91  | 25.06  |
-| [M2V_base_output](https://huggingface.co/minishlab/M2V_base_output)                     | 47.96      | 66.84  | 33.96  | 74.90     | 39.31  | 25.36  | 68.76  | 26.61  |
-| [GloVe_300d](https://huggingface.co/sentence-transformers/average_word_embeddings_glove.6B.300d)             | 45.82      | 62.73  | 37.10  | 72.48     | 38.28  | 21.80  | 61.52  | 26.81  |
-| [BPEmb_50k_300d](https://github.com/bheinzerling/bpemb)                                  | 41.74      | 61.72  | 35.17  | 57.86     | 37.26  | 15.36  | 55.30  | 29.49  |
+Note: The `blink` and `potion` models are our static models.
+
+| Model | Mean (Task) | Mean (TaskType) | Class | Clust | PairClass | Rank | Ret | STS | Sum |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| [all-MiniLM-L6-v2 (384d)](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | 59.03 | 55.93 | 69.25 | 44.90 | 82.37 | 47.14 | 42.92 | 78.95 | 25.96 |
+| [blink-8M](https://huggingface.co/minishlab/blink-8M) | 55.35 | 52.26 | 67.88 | 41.49 | 78.42 | 43.12 | 38.86 | 73.56 | 22.48 |
+| [lattice-retrieval](https://huggingface.co/erikkaum/lattice-retrieval) | 55.24 | 52.12 | 68.25 | 42.11 | 77.51 | 42.96 | 38.01 | 73.41 | 22.56 |
+| [bekko-static-embedding-v1](https://huggingface.co/hotchpotch/bekko-static-embedding-v1) | 55.21 | 52.07 | 68.42 | 40.77 | 78.32 | 42.54 | 37.62 | 74.60 | 22.24 |
+| [potion-base-32M](https://huggingface.co/minishlab/potion-base-32M) | 54.02 | 51.58 | 70.48 | 41.49 | 77.33 | 42.52 | 31.94 | 73.17 | 24.14 |
+| [potion-retrieval-32M](https://huggingface.co/minishlab/potion-retrieval-32M) | 53.70 | 50.54 | 66.67 | 41.76 | 75.94 | 41.95 | 34.64 | 72.89 | 19.95 |
+| [potion-base-8M](https://huggingface.co/minishlab/potion-base-8M) | 53.30 | 51.07 | 70.41 | 39.88 | 76.62 | 41.79 | 31.22 | 72.45 | 25.14 |
+| [static-retrieval-mrl-en-v1](https://huggingface.co/sentence-transformers/static-retrieval-mrl-en-v1) | 52.00 | 49.08 | 63.16 | 39.98 | 74.68 | 41.57 | 33.87 | 71.35 | 18.95 |
+| [GloVe_300d](https://huggingface.co/sentence-transformers/average_word_embeddings_glove.6B.300d) | 46.13 | 45.82 | 62.73 | 37.16 | 72.48 | 38.28 | 21.80 | 61.52 | 26.78 |
 
 
 <details>
@@ -36,33 +40,31 @@ For readability, the MTEB task names are abbreviated as follows:
 - Sum: Summarization
 </details>
 
-The results show that [blink-8M](https://huggingface.co/minishlab/blink-8m) is the most performant static embedding model. It reaches 98.96% of the performance of [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) with an average MTEB score of 55.35 while being orders of magnitude faster.
+The results show that [blink-8M](https://huggingface.co/minishlab/blink-8M) is the most performant static embedding model, ahead of the larger [potion-base-32M](https://huggingface.co/minishlab/potion-base-32M) with about a quarter of the parameters. It reaches 93.77% of the performance of [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) with a mean task score of 55.35, while being orders of magnitude faster.
 
-The figure below shows the relationship between the number of sentences per second and the average MTEB score. The circle sizes correspond to the number of parameters in the models (larger = more parameters).
+The figure below shows the relationship between the number of sentences per second and the mean MTEB score over tasks. The circle sizes correspond to the number of parameters in the models (larger = more parameters).
 This plot shows that [blink-8M](https://huggingface.co/minishlab/blink-8m) is much faster than the other models, while still being competitive in terms of performance with the [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) model.
 NOTE: all models encode the same 1,000 Wikipedia articles on CPU. Model2Vec models are truncated to 512 tokens, like [bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5). All sentence-transformers models are run with the [sentence-transformers](https://github.com/UKPLab/sentence-transformers) library's default settings for `encode`. The script is [make_speed_vs_mteb_plot.py](make_speed_vs_mteb_plot.py).
 
 | ![Average MTEB score plotted against samples per second](../assets/images/speed_vs_mteb_plot.svg) |
 |:--:|
-|*Figure: The average MTEB score plotted against sentences per second. The circle size indicates model size.*|
+|*Figure: The mean MTEB score plotted against sentences per second. The circle size indicates model size.*|
 
 
 ## MMTEB Results (Multilingual)
-The results for the multilingual models are shown in the table below. We compare against the [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) model, as well as other multilingual static embedding models.
+The results for the multilingual models are shown in the table below. We compare against the [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) model, as well as other multilingual static embedding models, on [MTEB(Multilingual, v2)](https://github.com/embeddings-benchmark/mteb) (131 tasks). As for English, every static model is evaluated at 256 dimensions. LaBSE is shown at its native 768 dimensions.
 
 Note: the MMTEB leaderboard ranks models using a [Borda count](https://en.wikipedia.org/wiki/Borda_count) over per-task ranks rather than a simple average. This rewards models that perform consistently well across all tasks, rather than those that excel on one task type while performing poorly on others.
 
-| Model                                     | Mean (Task) | Mean (TaskType) | BitMining | Class | Clust | InstRet | MultiClass | PairClass | Rank | Ret | STS       |
-| :---------------------------------------- | :---------- | :-------------- | :------------ | :------------- | :--------- | :-------------------- | :------------------------ | :------------------ | :-------- | :-------- | :-------- |
-| [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) |       52.07 |           45.65 |         76.35 |          54.60 |      38.08 |                 −3.00 |                     20.12 |               75.97 |     50.20 |     33.17 | 65.35 |
-| [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M)                  | 51.60       | 45.11           | 57.03         | 52.11          | 39.67      | −1.33                 | 17.47                     | 73.47               | 52.61     | 47.52     | 67.47     |
-| [static-similarity-mrl-multilingual-v1](https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1) | 47.21       | 41.28       | 50.62     | 48.60          | 30.67      | −1.24                 | 13.83                     | 74.34           | 49.45 | 41.21 | 64.02 |
-| [potion-multilingual-128M](https://huggingface.co/minishlab/potion-multilingual-128M)              | 47.20   | 40.18           | 40.72         | 52.36      | 37.63  | −2.08                 | 15.11                 | 71.39               | 47.39     | 37.86     | 61.23     |
-| [M2V_multilingual_output](https://huggingface.co/minishlab/M2V_multilingual_output)           | 42.13       | 35.89           | 36.88         | 49.75          | 30.09      | −0.07             | 14.34                     | 69.74               | 41.51     | 25.42     | 55.33     |
+| Model | Mean (Task) | Mean (TaskType) | BitMining | Class | Clust | InstRet | MultiClass | PairClass | Rank | Ret | STS |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| [LaBSE (768d)](https://huggingface.co/sentence-transformers/LaBSE) | 52.06 | 45.65 | 76.35 | 54.60 | 38.08 | −3.00 | 20.12 | 75.94 | 50.20 | 33.17 | 65.35 |
+| [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) | 51.60 | 45.11 | 57.03 | 52.11 | 39.67 | −1.33 | 17.47 | 73.47 | 52.61 | 47.52 | 67.47 |
+| [bekko-static-embedding-v1](https://huggingface.co/hotchpotch/bekko-static-embedding-v1) | 48.37 | 41.64 | 37.30 | 50.41 | 39.84 | −1.79 | 14.32 | 72.60 | 50.78 | 47.62 | 63.72 |
+| [potion-multilingual-128M](https://huggingface.co/minishlab/potion-multilingual-128M) | 47.67 | 40.59 | 40.72 | 52.34 | 37.88 | −1.65 | 15.15 | 71.38 | 47.08 | 41.22 | 61.15 |
+| [static-similarity-mrl-multilingual-v1](https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1) | 46.88 | 41.06 | 48.50 | 47.98 | 34.46 | −0.86 | 14.29 | 73.16 | 48.83 | 39.49 | 63.67 |
 
-As can be seen, [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) is the most performant static multilingual model, reaching 99.10% of the performance of [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) with half the parameters of [potion-multilingual-128M](https://huggingface.co/minishlab/potion-multilingual-128M). It outperforms [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) on clustering, reranking, retrieval and STS, and outperforms the other static models on every task type except classification, pair classification and instruction retrieval.
-
-Among the older static models, [potion-multilingual-128M](https://huggingface.co/minishlab/potion-multilingual-128M) reaches 90.65% of the performance of [LaBSE](https://huggingface.co/sentence-transformers/LaBSE). There are differences per task. The [static-similarity-mrl-multilingual-v1](https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1) model is better for retrieval and STS tasks (which can be explained by the fact that it's trained for STS), while the [potion-multilingual-128M](https://huggingface.co/minishlab/potion-multilingual-128M) model is better for classification and clustering tasks. It is important to note that the [potion-multilingual-128M](https://huggingface.co/minishlab/potion-multilingual-128M) model supports a  total of 101 languages, while [static-similarity-mrl-multilingual-v1](https://huggingface.co/sentence-transformers/static-similarity-mrl-multilingual-v1) supports only 50 languages. It is also important to note that MMTEB does not include tasks for every language, and there may be a bias towards larger languages.
+As can be seen, [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) is the most performant static multilingual model, reaching 99.12% of the performance of [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) with a mean task score of 51.60, while being much smaller. LaBSE is still far ahead on bitext mining, while blink-multilingual-64M is better on retrieval, reranking, STS and clustering. Note that MMTEB does not include tasks for every language, and there may be a bias towards larger languages.
 
 
 <details>
@@ -82,19 +84,30 @@ For readability, the MMTEB task names are abbreviated as follows:
 
 </details>
 
-## Retrieval Results
+## CoIR Results (Code)
 
-We used to release models specifically designed for retrieval, such as [potion-retrieval-32M](https://huggingface.co/minishlab/potion-retrieval-32M). Our newer general-purpose model, [blink-8M](https://huggingface.co/minishlab/blink-8m), now outperforms them on retrieval, so there is no longer a need for a separate retrieval model. The results are shown in the table below, with [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) included as a transformer baseline and [potion-base-32M](https://huggingface.co/minishlab/potion-base-32M) as a general-purpose static baseline.
+[blink-code-16M](https://huggingface.co/minishlab/blink-code-16M) is evaluated on [CoIR](https://github.com/CoIR-team/coir), the standard code retrieval benchmark: 10 tasks covering text-to-code, code-to-code, code-to-text and code Q&A. All scores are nDCG@10. We compare against BM25 and our older code models.
 
-| Model                  |   Retrieval Score |
-|:-----------------------|------------------:|
-| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2)        | 42.92              |
-| [blink-8M](https://huggingface.co/minishlab/blink-8m)                                    | 38.86              |
-| [potion-retrieval-32M](https://huggingface.co/minishlab/potion-retrieval-32M)           | 35.06              |
-| [static-retrieval-mrl-en-v1](https://huggingface.co/sentence-transformers/static-retrieval-mrl-en-v1) | 34.95     |
-| [potion-base-32M](https://huggingface.co/minishlab/potion-base-32M)                     | 32.67              |
+| Model | Mean | Apps | CSN | CFMT | CFST | CSNCC | CTContest | CTDL | CosQA | SO | Text2SQL |
+|:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
+| [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M) | 46.82 | 6.08 | 53.59 | 51.72 | 65.87 | 51.42 | 57.31 | 38.34 | 24.34 | 64.03 | 55.45 |
+| BM25 | 42.31 | 4.76 | 40.86 | 59.19 | 68.15 | 53.97 | 47.78 | 34.42 | 18.75 | 70.26 | 24.94 |
+| [potion-code-16M-v2](https://huggingface.co/minishlab/potion-code-16M-v2) | 40.67 | 5.05 | 46.34 | 46.50 | 54.40 | 43.70 | 48.55 | 33.48 | 24.39 | 60.13 | 44.12 |
+| [potion-code-16M](https://huggingface.co/minishlab/potion-code-16M) | 38.78 | 4.11 | 43.10 | 45.09 | 52.24 | 43.09 | 45.40 | 32.81 | 22.19 | 58.10 | 41.66 |
 
-As can be seen, [blink-8M](https://huggingface.co/minishlab/blink-8m) is the most performant static retrieval model, reaching 90.54% of the performance of [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) with a retrieval score of 38.86. Even though it is a general-purpose model, it outperforms the retrieval-specific [potion-retrieval-32M](https://huggingface.co/minishlab/potion-retrieval-32M) by 3.8 points, with a quarter of the parameters.
+<details>
+  <summary>  Task Abbreviations </summary>
+
+- CSN: CodeSearchNet
+- CFMT: CodeFeedbackMT
+- CFST: CodeFeedbackST
+- CSNCC: CodeSearchNetCC
+- CTContest: CodeTransContest
+- CTDL: CodeTransDL
+- SO: StackOverflow
+</details>
+
+[blink-code-16M](https://huggingface.co/minishlab/blink-code-16M) scores 4.51 points above BM25 and 6.15 above potion-code-16M-v2. It is best on 5 of 10 tasks, while BM25 is still ahead on CodeFeedback, CodeSearchNetCC and StackOverflow. Combining it with BM25 in a hybrid search raises the mean to 49.36. For more code benchmarks, see the [model card](https://huggingface.co/minishlab/blink-code-16M).
 
 ## Training Results
 
