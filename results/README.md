@@ -11,13 +11,13 @@ This document contains the results of the Model2Vec project. The results are pre
 
 Model2Vec is evaluated on [MTEB(eng, v2)](https://github.com/embeddings-benchmark/mteb) (41 tasks). Models are ranked by the mean over tasks. The results are shown in the table below.
 
-Every static model is evaluated at 256 dimensions. Models with more dimensions are truncated to their first 256 dimensions and use L2 normalized embeddings, even if the original model did not have normalization. all-MiniLM-L6-v2 (384 dimensions) and GloVe (300 dimensions) are shown at their native size as references.
+Every static model is evaluated at 256 dimensions. Models with more dimensions are truncated to their first 256 dimensions and use L2 normalized embeddings, even if the original model did not have normalization. all-MiniLM-L6-v2 (384 dimensions) and GloVe (300 dimensions) cannot be truncated, so they are evaluated at their native size.
 
 Note: The `blink` and `potion` models are our static models.
 
 | Model | Mean (Task) | Mean (TaskType) | Class | Clust | PairClass | Rank | Ret | STS | Sum |
 |:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| [all-MiniLM-L6-v2 (384d)](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | 59.03 | 55.93 | 69.25 | 44.90 | 82.37 | 47.14 | 42.92 | 78.95 | 25.96 |
+| [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | 59.03 | 55.93 | 69.25 | 44.90 | 82.37 | 47.14 | 42.92 | 78.95 | 25.96 |
 | [blink-8M](https://huggingface.co/minishlab/blink-8M) | 55.35 | 52.26 | 67.88 | 41.49 | 78.42 | 43.12 | 38.86 | 73.56 | 22.48 |
 | [lattice-retrieval](https://huggingface.co/erikkaum/lattice-retrieval) | 55.24 | 52.12 | 68.25 | 42.11 | 77.51 | 42.96 | 38.01 | 73.41 | 22.56 |
 | [bekko-static-embedding-v1](https://huggingface.co/hotchpotch/bekko-static-embedding-v1) | 55.21 | 52.07 | 68.42 | 40.77 | 78.32 | 42.54 | 37.62 | 74.60 | 22.24 |
@@ -53,13 +53,13 @@ NOTE: all models encode the same 1,000 Wikipedia articles on CPU. Model2Vec mode
 
 
 ## MMTEB Results (Multilingual)
-The results for the multilingual models are shown in the table below. We compare against the [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) model, as well as other multilingual static embedding models, on [MTEB(Multilingual, v2)](https://github.com/embeddings-benchmark/mteb) (131 tasks). As for English, every static model is evaluated at 256 dimensions. LaBSE is shown at its native 768 dimensions.
+The results for the multilingual models are shown in the table below. We compare against the [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) model, as well as other multilingual static embedding models, on [MTEB(Multilingual, v2)](https://github.com/embeddings-benchmark/mteb) (131 tasks). As for English, every static model is evaluated at 256 dimensions. LaBSE cannot be truncated, so it is evaluated at its native 768 dimensions.
 
 Note: the MMTEB leaderboard ranks models using a [Borda count](https://en.wikipedia.org/wiki/Borda_count) over per-task ranks rather than a simple average. This rewards models that perform consistently well across all tasks, rather than those that excel on one task type while performing poorly on others.
 
 | Model | Mean (Task) | Mean (TaskType) | BitMining | Class | Clust | InstRet | MultiClass | PairClass | Rank | Ret | STS |
 |:--|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|
-| [LaBSE (768d)](https://huggingface.co/sentence-transformers/LaBSE) | 52.06 | 45.65 | 76.35 | 54.60 | 38.08 | −3.00 | 20.12 | 75.94 | 50.20 | 33.17 | 65.35 |
+| [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) | 52.06 | 45.65 | 76.35 | 54.60 | 38.08 | −3.00 | 20.12 | 75.94 | 50.20 | 33.17 | 65.35 |
 | [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) | 51.60 | 45.11 | 57.03 | 52.11 | 39.67 | −1.33 | 17.47 | 73.47 | 52.61 | 47.52 | 67.47 |
 | [bekko-static-embedding-v1](https://huggingface.co/hotchpotch/bekko-static-embedding-v1) | 48.37 | 41.64 | 37.30 | 50.41 | 39.84 | −1.79 | 14.32 | 72.60 | 50.78 | 47.62 | 63.72 |
 | [potion-multilingual-128M](https://huggingface.co/minishlab/potion-multilingual-128M) | 47.67 | 40.59 | 40.72 | 52.34 | 37.88 | −1.65 | 15.15 | 71.38 | 47.08 | 41.22 | 61.15 |
