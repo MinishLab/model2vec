@@ -3,6 +3,7 @@
 This document contains the results of the Model2Vec project. The results are presented in the following sections:
 - [MTEB Results (English)](#mteb-results-english)
 - [MMTEB Results (Multilingual)](#mmteb-results-multilingual)
+- [Sparse Retrieval Results](#sparse-retrieval-results)
 - [CoIR Results (Code)](#coir-results-code)
 - [Training Results](#training-results)
 
@@ -83,6 +84,24 @@ For readability, the MMTEB task names are abbreviated as follows:
 - STS: Semantic Textual Similarity
 
 </details>
+
+## Sparse Retrieval Results
+
+<!-- TODO: replace with the released sparse model -->
+Our sparse model is a drop-in replacement for BM25, so we compare it against BM25 and against [blink-8M](https://huggingface.co/minishlab/blink-8M), the dense static model it is built from. All scores are nDCG@10.
+
+| Benchmark | blink-8M | BM25 | `<sparse-model>` |
+|:--|--:|--:|--:|
+| BEIR-15 | 37.7 | 41.3 | 42.3 |
+| Decon-BEIR (12) | 46.7 | 49.8 | 51.6 |
+| RTEB(eng, beta) | 30.8 | 32.2 | 39.4 |
+
+- **BEIR-15** is BEIR with CQADupStack (the mean over its 12 subforums) and MS MARCO dev.
+- **Decon-BEIR** is LightOn's decontaminated BEIR: 12 datasets, excluding Climate-FEVER and FEVER.
+- **RTEB** is the main RTEB English set.
+- **BM25** is bm25s Lucene BM25 with k1 = 0.9 and b = 0.4, over stemmed English words without stopwords (Pyserini's defaults).
+
+The sparse model outperforms BM25 on all three benchmarks without using any corpus statistics, and outperforms blink-8M by a wide margin. For per-dataset results, see the model card.
 
 ## CoIR Results (Code)
 

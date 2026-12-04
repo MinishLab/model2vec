@@ -48,11 +48,9 @@ model = StaticModel.from_pretrained("minishlab/blink-8M")
 embeddings = model.encode(["It's dangerous to go alone!", "It's a secret to everybody."])
 ```
 
-For advanced usage, see our [inference docs](https://minish.ai/packages/model2vec/inference).
-
 ### Sparse retrieval
 
-Sparse models give each text a weight per token of the vocabulary, so you can store them in any inverted index, just like BM25. Unlike BM25, they need no corpus statistics: a document's representation depends only on its own text. Queries aren't encoded by a model at all, just weighted per token. Install the `sparse` extra with:
+Sparse models can be stored in any inverted index, just like BM25, but need no corpus statistics. Install the `sparse` extra with:
 
 ```bash
 pip install model2vec[sparse]
@@ -72,7 +70,7 @@ queries = model.encode_query(["Is it safe to go alone?"])
 scores = queries @ documents.T
 ```
 
-`encode_document` and `encode_query` return `scipy.sparse` matrices with one column per token of the vocabulary. Sparse models can also be loaded as a [Sentence Transformers](https://github.com/UKPLab/sentence-transformers) `SparseEncoder` with `trust_remote_code=True`.
+Sparse models can also be loaded as a [Sentence Transformers](https://github.com/UKPLab/sentence-transformers) `SparseEncoder`.
 
 ### Training a classifier
 
@@ -101,7 +99,7 @@ classifier.fit(ds["train"]["text"], ds["train"]["label"])
 classification_report = classifier.evaluate(ds["test"]["text"], ds["test"]["label"])
 ```
 
-Trained models run without `torch`. For advanced usage, see our [training docs](https://minish.ai/packages/model2vec/training). You can also distill your own static model from any Sentence Transformer, see our [distillation docs](https://minish.ai/packages/model2vec/distillation).
+Trained models run without `torch`. You can also distill your own static model from any Sentence Transformer, see our [distillation docs](https://minish.ai/packages/model2vec/distillation).
 
 
 ## Main Features
@@ -140,6 +138,7 @@ These models are available on the [HuggingFace hub](https://huggingface.co/minis
 We have performed extensive experiments to evaluate the performance of Model2Vec models. The results are documented in the [results](results/README.md) folder:
 - [MTEB Results](results/README.md#mteb-results-english)
 - [MMTEB Results](results/README.md#mmteb-results-multilingual)
+- [Sparse Retrieval Results](results/README.md#sparse-retrieval-results)
 - [CoIR Results](results/README.md#coir-results-code)
 - [Training Results](results/README.md#training-results)
 
