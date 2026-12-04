@@ -58,11 +58,10 @@ pip install model2vec[sparse]
 
 Then encode documents and queries, and score them with a dot product:
 
-<!-- TODO: replace with the released sparse model -->
 ```python
 from model2vec.sparse import SparseStaticModel
 
-model = SparseStaticModel.from_pretrained("minishlab/<sparse-model>")
+model = SparseStaticModel.from_pretrained("minishlab/shimmer")
 
 documents = model.encode_document(["It's dangerous to go alone!", "It's a secret to everybody."])
 queries = model.encode_query(["Is it safe to go alone?"])
@@ -104,7 +103,7 @@ Trained models run without `torch`. You can also distill your own static model f
 
 - **Dense and sparse models**: dense embeddings for semantic search, classification and clustering, and sparse models for inverted-index retrieval as a replacement for BM25.
 - **Multilingual and code**: [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) reaches 99% of the performance of [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) on MMTEB, and [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M) outperforms BM25 on code retrieval (CoIR). See our [results](results/README.md).
-- **Small**: our [best dense model](https://huggingface.co/minishlab/blink-8M) has 7.7M parameters and is ~30 MB on disk. Our sparse model has 76k parameters and is under 1 MB.
+- **Small**: our [best dense model](https://huggingface.co/minishlab/blink-8M) has 7.7M parameters and is ~30 MB on disk. Our sparse model, [shimmer](https://huggingface.co/minishlab/shimmer), has 76k parameters and is under 1 MB.
 - **Fast on CPU**: encoding is a token lookup and a sum, done in Rust by [model2vec-rs](https://github.com/MinishLab/model2vec-rs).
 - **Lightweight dependencies**: the base package needs no `torch` or `transformers`, just `numpy`, `tokenizers` and the Rust backend.
 - **Fine-tuning**: fine-tune models for classification, similarity, regression or pair similarity, and run them without `torch`. A fine-tuned classifier scores within 1 point of a fully fine-tuned [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) over 26 datasets, while running about 300 times faster (see our [training results](results/README.md#training-results)).
@@ -121,13 +120,12 @@ For details on the Rust backend and which dtypes to use, see [internals](docs/in
 
 These models are available on the [HuggingFace hub](https://huggingface.co/minishlab) and can be loaded with `from_pretrained`.
 
-<!-- TODO: replace with the released sparse model -->
 | Model                                                                 | Language     | Base model                                                       | Params  | Task             |
 |-----------------------------------------------------------------------|--------------|------------------------------------------------------------------|---------|------------------|
 | [blink-8M](https://huggingface.co/minishlab/blink-8M)                 | English      | [bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5) | 7.7M    | General          |
 | [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) | Multilingual | [bge-m3](https://huggingface.co/BAAI/bge-m3)        | 64.0M   | General          |
 | [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M)     | Code         | [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed)   | 16.0M   | Code             |
-| `<sparse-model>`                                                      | English      | [blink-8M](https://huggingface.co/minishlab/blink-8M)            | 76k     | Sparse retrieval |
+| [shimmer](https://huggingface.co/minishlab/shimmer)                     | English      | [blink-8M](https://huggingface.co/minishlab/blink-8M)            | 76k     | Sparse retrieval |
 
 
 
