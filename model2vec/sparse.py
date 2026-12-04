@@ -16,11 +16,11 @@ from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
-from scipy.sparse import csr_matrix, diags
+from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
 
-from model2vec.base import _DEFAULT_NORMALIZE, DEFAULT_MAX_LENGTH, BaseStaticModel, PathLike
-from model2vec.model import _read_only, _warn_removed_arguments
+from model2vec.base import DEFAULT_MAX_LENGTH, BaseStaticModel, PathLike
+from model2vec.model import _read_only
 from model2vec.persistence.persistence import (
     SPARSE_DATA_KEY,
     SPARSE_INDICES_KEY,
@@ -47,7 +47,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         vectors: csr_matrix | np.ndarray,
         tokenizer: Tokenizer,
         config: SparseStaticModelConfig | None = None,
-        normalize: bool = _DEFAULT_NORMALIZE,
         base_model_name: str | None = None,
         language: list[str] | None = None,
         max_length: int | None = DEFAULT_MAX_LENGTH,
@@ -69,8 +68,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         :param tokenizer: The tokenizer to use. Stored as a copy.
         :param config: Any metadata config. Stored as a copy, so mutating it afterwards does not affect
             the model, and vice versa.
-        :param normalize: Whether to normalize the embeddings. Defaults to False. This value is authoritative:
-            it is written to `config["normalize"]`, and any conflicting value already in `config` is overridden.
         :param base_model_name: The used base model name. Used for creating a model card.
         :param language: The language of the model. Used for creating a model card.
         :param max_length: The default maximum sequence length (in tokens) used by `encode` when its own
@@ -85,7 +82,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         super().__init__(
             tokenizer=tokenizer,
             config=config,
-            normalize=normalize,
             base_model_name=base_model_name,
             language=language,
             max_length=max_length,
@@ -248,7 +244,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         save_folder(
             folder_path=path,
             tensors=tensors,
-            tokenizer=self.tokenizer,
+            tokenizer=self._tokenizer_to_save(),
             config=config,
             modules=_SENTENCE_TRANSFORMERS_MODULES if sentence_transformers_files else None,
             create_model_card=sentence_transformers_files,
@@ -270,7 +266,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         cls,
         path: PathLike,
         token: str | None = None,
-        normalize: bool | None = None,
         subfolder: str | None = None,
         max_length: int | None | _UnsetType = _UNSET,
         force_download: bool = True,
@@ -284,8 +279,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
 
         :param path: The path to load your sparse model from.
         :param token: The huggingface token to use.
-        :param normalize: Whether to normalize the embeddings. If not passed, the value from the model's config
-            is used, falling back to False if the config does not specify one.
         :param subfolder: The subfolder to load from.
         :param max_length: The default maximum sequence length (in tokens) for `encode`. If not passed, the
             value from the model's config is used, falling back to 512 if the config does not specify one.
@@ -319,7 +312,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
             vectors=embeddings,
             tokenizer=tokenizer,
             config=cast(SparseStaticModelConfig, config),
-            normalize=normalize if normalize is not None else config.get("normalize", _DEFAULT_NORMALIZE),
             base_model_name=metadata.get("base_model"),
             language=metadata.get("language"),
             max_length=config.get("max_length", DEFAULT_MAX_LENGTH)
@@ -330,37 +322,18 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
             length_exponent=length_exponent,
         )
 
-    def encode(
-        self,
-        sentences: str | Sequence[str],
-        *,
-        max_length: int | None | _UnsetType = _UNSET,
-        normalize: bool | None = None,
-        **kwargs: Any,
-    ) -> csr_matrix:
+    def encode(self, sentences: str | Sequence[str], *, max_length: int | None | _UnsetType = _UNSET) -> csr_matrix:
         """Encode a list of documents into sparse vectors. This is the same as `encode_document`.
 
         :param sentences: The list of documents to encode. You can also pass a single document.
         :param max_length: The maximum length of the documents. Any tokens beyond this length will be truncated.
             If this is None, no truncation is done. If not passed, the model's `max_length` is used.
-        :param normalize: Whether to normalize the resulting embeddings. If not passed, the model's `normalize`
-            setting is used.
-        :param **kwargs: Any additional arguments. These are ignored. The removed `batch_size`,
-            `show_progress_bar`, `use_multiprocessing` and `multiprocessing_threshold` raise a DeprecationWarning.
         :return: The encoded documents as a CSR matrix. If a single document was passed, a 1-row matrix is returned.
         """
-        _warn_removed_arguments(kwargs)
-        return self._encode_sparse(
-            sentences, batch_fn=self._encode_document_batch, max_length=max_length, normalize=normalize
-        )
+        return self._encode_sparse(sentences, batch_fn=self._encode_document_batch, max_length=max_length)
 
     def encode_query(
-        self,
-        sentences: str | Sequence[str],
-        *,
-        max_length: int | None | _UnsetType = _UNSET,
-        normalize: bool | None = None,
-        **kwargs: Any,
+        self, sentences: str | Sequence[str], *, max_length: int | None | _UnsetType = _UNSET
     ) -> csr_matrix:
         """Encode a list of queries into sparse vectors.
 
@@ -369,80 +342,58 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         :param sentences: The list of queries to encode. You can also pass a single query.
         :param max_length: The maximum length of the queries. Any tokens beyond this length will be truncated.
             If this is None, no truncation is done. If not passed, the model's `max_length` is used.
-        :param normalize: Whether to normalize the resulting embeddings. If not passed, the model's `normalize`
-            setting is used.
-        :param **kwargs: Any additional arguments. These are ignored. The removed `batch_size`,
-            `show_progress_bar`, `use_multiprocessing` and `multiprocessing_threshold` raise a DeprecationWarning.
         :return: The encoded queries as a CSR matrix. If a single query was passed, a 1-row matrix is returned.
         """
-        _warn_removed_arguments(kwargs)
-        return self._encode_sparse(
-            sentences, batch_fn=self._encode_query_batch, max_length=max_length, normalize=normalize
-        )
+        return self._encode_sparse(sentences, batch_fn=self._encode_query_batch, max_length=max_length)
 
     def encode_document(
-        self,
-        sentences: str | Sequence[str],
-        *,
-        max_length: int | None | _UnsetType = _UNSET,
-        normalize: bool | None = None,
-        **kwargs: Any,
+        self, sentences: str | Sequence[str], *, max_length: int | None | _UnsetType = _UNSET
     ) -> csr_matrix:
         """Encode a list of documents into sparse vectors.
 
         :param sentences: The list of documents to encode. You can also pass a single document.
         :param max_length: The maximum length of the documents. Any tokens beyond this length will be truncated.
             If this is None, no truncation is done. If not passed, the model's `max_length` is used.
-        :param normalize: Whether to normalize the resulting embeddings. If not passed, the model's `normalize`
-            setting is used.
-        :param **kwargs: Any additional arguments. These are ignored. The removed `batch_size`,
-            `show_progress_bar`, `use_multiprocessing` and `multiprocessing_threshold` raise a DeprecationWarning.
         :return: The encoded documents as a CSR matrix. If a single document was passed, a 1-row matrix is returned.
         """
-        _warn_removed_arguments(kwargs)
-        return self._encode_sparse(
-            sentences, batch_fn=self._encode_document_batch, max_length=max_length, normalize=normalize
-        )
+        return self._encode_sparse(sentences, batch_fn=self._encode_document_batch, max_length=max_length)
 
     def _encode_sparse(
         self,
         sentences: str | Sequence[str],
         *,
-        batch_fn: Callable[[list[list[int]], bool], csr_matrix],
+        batch_fn: Callable[[csr_matrix, np.ndarray], csr_matrix],
         max_length: int | None | _UnsetType,
-        normalize: bool | None,
     ) -> csr_matrix:
         """Resolve defaults, tokenize, and encode the token ids with `batch_fn`.
 
         :param sentences: The sentences to encode.
-        :param batch_fn: The function that encodes the token ids.
+        :param batch_fn: The function that encodes the bag of token counts and the token count of each sentence.
         :param max_length: The maximum length of the sentences. If unset, the model's `max_length` is used.
-        :param normalize: Whether to normalize the resulting vectors. If None, the model's `normalize` is used.
         :return: The encoded sentences as a CSR matrix. If a single sentence was passed, a 1-row matrix is returned.
         """
         if isinstance(max_length, _UnsetType):
             max_length = self.max_length
-        if normalize is None:
-            normalize = self.normalize
 
         was_single = isinstance(sentences, str)
         sentence_list: list[str] = [sentences] if isinstance(sentences, str) else list(sentences)
         if not sentence_list:
             return csr_matrix((0, self.dim), dtype=self._dtype)
 
-        out = batch_fn(self._tokenize_truncated(sentence_list, max_length), normalize)
+        ids, offsets = self._tokenize_flat(sentence_list, max_length)
+        bag, lengths = self._bag(ids, offsets)
+        out = batch_fn(bag, lengths)
         if was_single:
             return out[0]
         return out
 
-    def _bag(self, ids: list[list[int]]) -> tuple[csr_matrix, np.ndarray]:
-        """Turn token ids into a bag of token counts, and the token count of each sentence."""
-        lengths = np.array([len(x) for x in ids], dtype=np.int64)
-        rows = np.repeat(np.arange(len(ids)), lengths)
-        cols = np.concatenate([np.asarray(x, dtype=np.int64) for x in ids])
+    def _bag(self, ids: np.ndarray, offsets: np.ndarray) -> tuple[csr_matrix, np.ndarray]:
+        """Turn flat token ids and their offsets into a bag of token counts, and the token count of each sentence."""
+        lengths = np.diff(offsets)
         bag = csr_matrix(
-            (np.ones(len(cols), dtype=self._dtype), (rows, cols)), shape=(len(ids), _csr_shape(self.embedding)[0])
+            (np.ones(len(ids), dtype=self._dtype), ids, offsets), shape=(len(lengths), _csr_shape(self.embedding)[0])
         )
+        bag.sum_duplicates()
         return bag, lengths
 
     def saturate(self, weights: csr_matrix) -> csr_matrix:
@@ -455,31 +406,28 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         out.data = weights.data * (self.k1 + 1) / (weights.data + self.k1)
         return out
 
-    def _encode_document_batch(self, ids: list[list[int]], normalize: bool) -> csr_matrix:
-        """Encode the token ids of a batch of documents into sparse vectors.
+    def _encode_document_batch(self, bag: csr_matrix, lengths: np.ndarray) -> csr_matrix:
+        """Encode a batch of documents into sparse vectors.
 
-        :param ids: The token ids of each document.
-        :param normalize: Whether to normalize the resulting vectors.
+        :param bag: The token counts of each document.
+        :param lengths: The token count of each document.
         :return: The encoded documents as a CSR matrix.
         """
-        bag, lengths = self._bag(ids)
-        length_norm = diags(np.maximum(lengths, 1).astype(self._dtype) ** -self.length_exponent)
-        summed = csr_matrix(bag @ self.embedding)
-        summed.data = np.sqrt(summed.data)
-        pooled = csr_matrix(length_norm @ summed)
-        return _maybe_normalize(self.saturate(pooled), normalize)
+        length_norm = np.maximum(lengths, 1).astype(self._dtype) ** -self.length_exponent
+        pooled = csr_matrix(bag @ self.embedding)
+        pooled.data = np.sqrt(pooled.data) * np.repeat(length_norm, np.diff(pooled.indptr))
+        return self.saturate(pooled)
 
-    def _encode_query_batch(self, ids: list[list[int]], normalize: bool) -> csr_matrix:
-        """Encode the token ids of a batch of queries into sparse vectors.
+    def _encode_query_batch(self, bag: csr_matrix, lengths: np.ndarray) -> csr_matrix:
+        """Encode a batch of queries into sparse vectors.
 
-        :param ids: The token ids of each query.
-        :param normalize: Whether to normalize the resulting vectors.
+        :param bag: The token counts of each query.
+        :param lengths: The token count of each query. Unused.
         :return: The encoded queries as a CSR matrix.
         """
-        bag, _ = self._bag(ids)
         bag.data = np.sqrt(bag.data) * self.query_weights[bag.indices]
         bag.eliminate_zeros()
-        return _maybe_normalize(bag, normalize)
+        return bag
 
 
 def _check_finite(name: str, value: float) -> None:
@@ -505,15 +453,6 @@ def _read_only_csr(matrix: csr_matrix) -> csr_matrix:
     frozen.indices = _read_only(frozen.indices)
     frozen.indptr = _read_only(frozen.indptr)
     return frozen
-
-
-def _maybe_normalize(matrix: csr_matrix, normalize: bool) -> csr_matrix:
-    """L2-normalize the rows of a sparse matrix if `normalize` is True; all-zero rows stay zero."""
-    if not normalize:
-        return matrix
-    norms = np.sqrt(np.asarray(matrix.multiply(matrix).sum(axis=1)).ravel())
-    norms[norms == 0] = 1.0
-    return csr_matrix(diags(1.0 / norms) @ matrix)
 
 
 def _sparse_to_tensors(matrix: csr_matrix) -> tuple[dict[str, np.ndarray], dict[str, str]]:

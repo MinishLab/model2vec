@@ -1,5 +1,7 @@
+import copy
 import inspect
 import logging
+import pickle
 from collections import Counter, UserList
 from tempfile import TemporaryDirectory
 from typing import Any, TypeVar
@@ -510,6 +512,27 @@ def test_unknown_tokens_are_dropped(mock_vectors: np.ndarray, mock_tokenizer: To
     assert s._tokenize_ids(texts) == expected
 
 
+def test_pickle_and_copy_rebuild_rust_tokenizer(mock_vectors: np.ndarray, mock_tokenizer: Tokenizer) -> None:
+    """A trainer can be pickled and copied, and tokenizes the same afterwards."""
+    s = StaticModelForClassification(vectors=torch.from_numpy(mock_vectors).float(), tokenizer=mock_tokenizer)
+    texts = ["word1 word2", "word3"]
+    expected = s._tokenize_ids(texts)
+    for clone in (pickle.loads(pickle.dumps(s)), copy.deepcopy(s)):
+        assert clone._rust_tokenizer is None
+        assert clone._tokenize_ids(texts) == expected
+
+
+def test_assigning_tokenizer_rebuilds_rust_tokenizer(mock_vectors: np.ndarray, mock_tokenizer: Tokenizer) -> None:
+    """Assigning the tokenizer again makes tokenizing use its in-place changes."""
+    from tokenizers.normalizers import Lowercase
+
+    s = StaticModelForClassification(vectors=torch.from_numpy(mock_vectors).float(), tokenizer=mock_tokenizer)
+    before = s._tokenize_ids(["WORD1"])
+    s.tokenizer.normalizer = Lowercase()
+    s.tokenizer = s.tokenizer
+    assert s._tokenize_ids(["WORD1"]) == s._tokenize_ids(["word1"]) != before
+
+
 def test_tokenize_without_unk_token(mock_vectors: np.ndarray) -> None:
     """A tokenizer with no unk token has nothing to drop, so tokenization is left as is."""
     vocab = ["[PAD]", "word1", "word2", "word3"]
@@ -532,39 +555,41 @@ def test_max_length_is_not_capped_by_the_static_model(mock_vectors: np.ndarray, 
     """A trainer's `max_length` is its own: the static model's truncation must not cap it, in training or after export."""
     static = StaticModel(vectors=mock_vectors, tokenizer=mock_tokenizer, max_length=2)
     texts = ["word1 word2 word3 word1 word2 word3"]
-    assert len(static.tokenize(texts)[0]) == 2
+    expected = StaticModel(vectors=mock_vectors, tokenizer=mock_tokenizer, max_length=4).tokenize(texts)
+    assert len(expected[0]) > len(static.tokenize(texts)[0])
 
     s = StaticModelForClassification.from_static_model(model=static, max_length=4)
-    assert s.tokenize(texts).lengths.tolist() == [4]
-    assert [len(row) for row in s._tokenize_ids(texts)] == [4]
-    assert len(s.to_static_model().tokenize(texts)[0]) == 4
+    assert _sequences(s.tokenize(texts)) == expected
+    assert s._tokenize_ids(texts) == expected
+    assert s.to_static_model().tokenize(texts) == expected
 
-    # The static model keeps its own setting, and the trainer keeps its own once the static model changes.
-    assert len(static.tokenize(texts)[0]) == 2
+    # The trainer keeps its own setting once the static model changes.
     static.max_length = None
-    assert s.tokenize(texts).lengths.tolist() == [4]
+    assert s._tokenize_ids(texts) == expected
 
 
 @pytest.mark.parametrize("cls", FINETUNEABLE_CLASSES)
 @pytest.mark.parametrize(
-    "kwargs, expected_max_length, expected_tokens",
-    [({}, 2, 2), ({"max_length": None}, None, 6), ({"max_length": 5}, 5, 5)],
+    "kwargs, expected_max_length",
+    [({}, 2), ({"max_length": None}, None), ({"max_length": 5}, 5)],
 )
 def test_from_static_model_max_length_resolution(
     cls: type[BaseFinetuneable],
     kwargs: dict[str, Any],
     expected_max_length: int | None,
-    expected_tokens: int,
     mock_vectors: np.ndarray,
     mock_tokenizer: Tokenizer,
 ) -> None:
     """Unset inherits the static model's `max_length`, None disables truncation, and an int is used as is."""
     static = StaticModel(vectors=mock_vectors, tokenizer=mock_tokenizer, max_length=2)
     texts = ["word1 word2 word3 word1 word2 word3"]
+    expected = StaticModel(vectors=mock_vectors, tokenizer=mock_tokenizer, max_length=expected_max_length).tokenize(
+        texts
+    )
     s = cls.from_static_model(model=static, **kwargs)
     assert s.max_length == expected_max_length
-    assert [len(row) for row in s._tokenize_ids(texts)] == [expected_tokens]
-    assert len(s.to_static_model().tokenize(texts)[0]) == expected_tokens
+    assert s._tokenize_ids(texts) == expected
+    assert s.to_static_model().tokenize(texts) == expected
 
 
 def test_predict(mock_trained_pipeline: StaticModelForClassification) -> None:

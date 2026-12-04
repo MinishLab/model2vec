@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pytest
 import safetensors
+import scipy.sparse
 from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
 
@@ -84,7 +85,6 @@ def test_initialization(
     assert model.length_exponent == LENGTH_EXPONENT
     assert model.config == {
         **original_config,
-        "normalize": False,
         "max_length": 512,
         "k1": K1,
         "norm_coefficient": NORM_COEFFICIENT,
@@ -184,7 +184,7 @@ def test_query_weights_zero_for_zero_codes(mock_tokenizer: Tokenizer, norm_coeff
 @pytest.mark.parametrize("dtype", [np.float32, np.float64])
 @pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
 def test_encode_keeps_dtype(mock_tokenizer: Tokenizer, dtype: type, method: str) -> None:
-    """Test that encoding keeps the dtype of the codes, also when normalizing or encoding nothing."""
+    """Test that encoding keeps the dtype of the codes, also when encoding nothing."""
     model = SparseStaticModel(
         vectors=_CODES.astype(dtype),
         tokenizer=mock_tokenizer,
@@ -194,7 +194,6 @@ def test_encode_keeps_dtype(mock_tokenizer: Tokenizer, dtype: type, method: str)
     )
     encode = getattr(model, method)
     assert encode(["word1 word2"]).dtype == dtype
-    assert encode(["word1 word2"], normalize=True).dtype == dtype
     assert encode([]).dtype == dtype
 
 
@@ -347,18 +346,19 @@ def test_pickle_and_copy(mock_sparse_model: SparseStaticModel) -> None:
 
 @pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
 def test_encode_empty_sentence(mock_sparse_model: SparseStaticModel, method: str) -> None:
-    """Test that an empty sentence gives an all-zero row, also when normalizing."""
-    out = getattr(mock_sparse_model, method)(["", "word1"], normalize=True)
+    """Test that an empty sentence gives an all-zero row."""
+    out = getattr(mock_sparse_model, method)(["", "word1"])
     assert out.shape == (2, 5)
     assert out[0].nnz == 0
     assert not np.isnan(out.toarray()).any()
 
 
+@pytest.mark.parametrize("argument", ["normalize", "batch_size"])
 @pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
-def test_encode_normalize(mock_sparse_model: SparseStaticModel, method: str) -> None:
-    """Test that normalize gives unit-length rows."""
-    out = getattr(mock_sparse_model, method)(["word1 word2", "word3"], normalize=True)
-    assert np.allclose(np.linalg.norm(out.toarray(), axis=1), 1.0)
+def test_encode_rejects_unknown_arguments(mock_sparse_model: SparseStaticModel, method: str, argument: str) -> None:
+    """Test that encoding raises on arguments it does not take."""
+    with pytest.raises(TypeError, match=argument):
+        getattr(mock_sparse_model, method)(["word1"], **{argument: True})
 
 
 @pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
@@ -397,7 +397,6 @@ def test_save_and_load_roundtrip(mock_sparse_model: SparseStaticModel, tmp_path:
     assert loaded.k1 == mock_sparse_model.k1
     assert loaded.norm_coefficient == mock_sparse_model.norm_coefficient
     assert loaded.length_exponent == mock_sparse_model.length_exponent
-    assert loaded.normalize == mock_sparse_model.normalize
     assert loaded.max_length == mock_sparse_model.max_length
     assert loaded.tokens == mock_sparse_model.tokens
 
@@ -486,13 +485,12 @@ def test_load_overrides(mock_sparse_model: SparseStaticModel, tmp_path: Path) ->
     """Test that arguments to from_pretrained override the config."""
     mock_sparse_model.save_pretrained(tmp_path)
     loaded = SparseStaticModel.from_pretrained(
-        tmp_path, k1=2.0, norm_coefficient=0.5, length_exponent=0.1, normalize=True, max_length=None
+        tmp_path, k1=2.0, norm_coefficient=0.5, length_exponent=0.1, max_length=None
     )
     assert loaded.k1 == 2.0
     assert loaded.norm_coefficient == 0.5
     assert np.allclose(loaded.query_weights, np.diag(_CODES) ** 0.5)
     assert loaded.length_exponent == 0.1
-    assert loaded.normalize
     assert loaded.max_length is None
 
 
@@ -516,3 +514,80 @@ def test_load_dense_model_raises(mock_vectors: np.ndarray, mock_tokenizer: Token
         SparseStaticModel.from_pretrained(
             tmp_path, k1=K1, norm_coefficient=NORM_COEFFICIENT, length_exponent=LENGTH_EXPONENT
         )
+
+
+def _reference_tokenize(model: SparseStaticModel, sentences: list[str], max_length: int | None) -> list[list[int]]:
+    """Tokenize with the `tokenizers` tokenizer, cut and truncated as the Rust tokenizer does."""
+    tokenizer = copy.deepcopy(model.tokenizer)
+    tokenizer.no_padding()
+    if max_length is None:
+        tokenizer.no_truncation()
+    else:
+        tokenizer.enable_truncation(max_length)
+        sentences = [sentence[: max_length * model.median_token_length] for sentence in sentences]
+    encodings = tokenizer.encode_batch_fast(sentences, add_special_tokens=False)
+    return [[token_id for token_id in encoding.ids if token_id != model.unk_token_id] for encoding in encodings]
+
+
+def _reference_encoding(
+    model: SparseStaticModel, sentences: list[str], max_length: int | None, query: bool
+) -> np.ndarray:
+    """Encode densely from the token ids of the `tokenizers` tokenizer."""
+    vocab_size = model.embedding.shape[0]
+    rows = []
+    for ids in _reference_tokenize(model, sentences, max_length):
+        counts = np.bincount(np.asarray(ids, dtype=np.int64), minlength=vocab_size).astype(np.float64)
+        if query:
+            rows.append(np.sqrt(counts) * model.query_weights)
+        else:
+            summed = np.asarray(model.embedding.T @ counts).ravel()
+            pooled = np.sqrt(summed) / max(len(ids), 1) ** model.length_exponent
+            rows.append(pooled * (model.k1 + 1) / (pooled + model.k1))
+    return np.vstack(rows)
+
+
+@pytest.mark.parametrize("max_length", [None, 512, 4])
+@pytest.mark.parametrize("method", ["encode_query", "encode_document"])
+def test_encode_matches_tokenizers_tokenization(max_length: int | None, method: str) -> None:
+    """Test that encoding with the Rust tokenizer matches encoding from the `tokenizers` token ids."""
+    tokenizer = Tokenizer.from_file("tests/data/test_tokenizer/tokenizer.json")
+    vocab_size = tokenizer.get_vocab_size()
+    rng = np.random.default_rng(0)
+    codes = scipy.sparse.random(vocab_size, vocab_size, density=5 / vocab_size, format="csr", random_state=rng)
+    codes = (codes + scipy.sparse.diags(rng.random(vocab_size) + 0.1)).tocsr()
+    model = SparseStaticModel(codes, tokenizer, k1=K1, norm_coefficient=NORM_COEFFICIENT, length_exponent=0.3)
+    sentences = [
+        "The quick brown fox jumps over the lazy dog.",
+        "",
+        "Héllo wörld, ünïcode and 日本語 and emoji 🙂",
+        "repeated repeated repeated words words",
+        "a much longer sentence " * 100,
+    ]
+    out = getattr(model, method)(sentences, max_length=max_length)
+    expected = _reference_encoding(model, sentences, max_length, query=method == "encode_query")
+    assert np.allclose(out.toarray(), expected, atol=1e-5)
+
+
+def test_assigning_tokenizer_updates_encoding(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that assigning a new tokenizer is used by the next encode."""
+    model = copy.deepcopy(mock_sparse_model)
+    before = model.encode_query(["word1 word3"]).toarray()
+    swapped = json.loads(model.tokenizer.to_str())
+    vocab = swapped["model"]["vocab"]
+    if isinstance(vocab, dict):
+        vocab["word1"], vocab["word3"] = vocab["word3"], vocab["word1"]
+    else:
+        vocab[1], vocab[3] = [vocab[3][0], vocab[1][1]], [vocab[1][0], vocab[3][1]]
+    model.tokenizer = Tokenizer.from_str(json.dumps(swapped))
+    after = model.encode_query(["word1 word3"]).toarray()
+    assert np.allclose(after, before)
+    assert np.allclose(model.encode_query(["word1"]).toarray(), mock_sparse_model.encode_query(["word3"]).toarray())
+
+
+def test_pickle_drops_rust_tokenizer(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that the Rust tokenizer is not pickled and is rebuilt after unpickling."""
+    mock_sparse_model.encode_query(["word1"])
+    assert mock_sparse_model._rust_tokenizer is not None
+    clone = pickle.loads(pickle.dumps(mock_sparse_model))
+    assert clone._rust_tokenizer is None
+    assert np.allclose(clone.encode_query(["word1"]).toarray(), mock_sparse_model.encode_query(["word1"]).toarray())
