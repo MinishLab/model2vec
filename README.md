@@ -70,8 +70,6 @@ queries = model.encode_query(["Is it safe to go alone?"])
 scores = queries @ documents.T
 ```
 
-Sparse models can also be loaded as a [Sentence Transformers](https://github.com/UKPLab/sentence-transformers) `SparseEncoder`.
-
 ### Training a classifier
 
 You can fine-tune a pre-trained model for classification, similarity, regression or pair similarity (for example query-document retrieval). Install the `train` extra with:
