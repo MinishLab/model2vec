@@ -125,7 +125,9 @@ def test_encode_as_tokens_empty(
 
     encoded_list = model.encode_as_sequence(["", ""])
     out = [np.zeros(shape=(0, 2), dtype=model.embedding.dtype) for _ in range(2)]
-    assert [np.array_equal(x, y) for x, y in zip(encoded_list, out)]
+    assert all(np.array_equal(x, y) for x, y in zip(encoded_list, out))
+
+    assert model.encode_as_sequence([]) == []
 
 
 def test_encode_empty_sentence(
