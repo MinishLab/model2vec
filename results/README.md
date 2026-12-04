@@ -92,16 +92,16 @@ Our sparse model is a drop-in replacement for BM25, so we compare it against BM2
 
 | Benchmark | blink-8M | BM25 | `<sparse-model>` |
 |:--|--:|--:|--:|
-| BEIR-15 | 37.7 | 41.3 | 42.3 |
-| Decon-BEIR (12) | 46.7 | 49.8 | 51.6 |
-| RTEB(eng, beta) | 30.8 | 32.2 | 39.4 |
+| BEIR-15 | 37.7 | 41.3 | TBD |
+| Decon-BEIR (12) | 46.7 | 49.8 | TBD |
+| RTEB(eng, beta) | 30.8 | 32.2 | TBD |
 
 - **BEIR-15** is BEIR with CQADupStack (the mean over its 12 subforums) and MS MARCO dev.
 - **Decon-BEIR** is LightOn's decontaminated BEIR: 12 datasets, excluding Climate-FEVER and FEVER.
 - **RTEB** is the main RTEB English set.
 - **BM25** is bm25s Lucene BM25 with k1 = 0.9 and b = 0.4, over stemmed English words without stopwords (Pyserini's defaults).
 
-The sparse model outperforms BM25 on all three benchmarks without using any corpus statistics, and outperforms blink-8M by a wide margin. For per-dataset results, see the model card.
+<!-- TODO: add the sparse model's scores and a summary sentence once it is released -->
 
 ## CoIR Results (Code)
 
