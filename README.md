@@ -27,7 +27,7 @@
 
 
 
-Model2Vec is a library for static models: dense embeddings, sparse retrieval and classifiers that look up a vector per token instead of running a transformer. They're up to 30,000 times faster than transformer-based embeddings on a CPU, and small enough to ship anywhere. Our [best dense model](https://huggingface.co/minishlab/blink-8M) is the strongest static embedding model in the world, and our sparse model is a drop-in replacement for BM25 that outperforms it on most retrieval benchmarks. See our [results](results/README.md) or read our [docs](https://minish.ai/packages/model2vec/introduction).
+Model2Vec is a library for static models: dense embeddings, sparse retrieval and classifiers that look up a vector per token instead of running a transformer. They're up to 30,000 times faster than transformer-based embeddings on a CPU, and small enough to ship anywhere. Our [best dense model](https://huggingface.co/minishlab/blink-8M) is the strongest static embedding model in the world, and our [sparse model](https://huggingface.co/minishlab/shimmer) is a drop-in replacement for BM25 that outperforms it on most retrieval benchmarks. See our [results](results/README.md) or read our [docs](https://minish.ai/packages/model2vec/introduction).
 
 
 ## Quickstart
@@ -123,8 +123,8 @@ These models are available on the [HuggingFace hub](https://huggingface.co/minis
 | Model                                                                 | Language     | Base model                                                       | Params  | Task             |
 |-----------------------------------------------------------------------|--------------|------------------------------------------------------------------|---------|------------------|
 | [blink-8M](https://huggingface.co/minishlab/blink-8M)                 | English      | [bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5) | 7.7M    | General          |
-| [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) | Multilingual | [bge-m3](https://huggingface.co/BAAI/bge-m3)        | 64.0M   | General          |
-| [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M)     | Code         | [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed)   | 16.0M   | Code             |
+| [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) | Multilingual | [bge-m3](https://huggingface.co/BAAI/bge-m3)        | 64M     | General          |
+| [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M)     | Code         | [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed)   | 16M     | Code             |
 | [shimmer](https://huggingface.co/minishlab/shimmer)                     | English      | [blink-8M](https://huggingface.co/minishlab/blink-8M)            | 76k     | Sparse retrieval |
 
 
