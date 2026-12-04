@@ -23,64 +23,61 @@
       <img src="https://img.shields.io/badge/license-MIT-green" alt="License - MIT">
     </a>
  </h2>
-
-
-
-[Quickstart](#quickstart) • [Main Features](#main-features) • [Model List](#model-list)  • [Results](#results)
 </div>
 
 
 
-Model2Vec is a technique to turn any sentence transformer into a small, fast static embedding model. Model2Vec reduces model size by a factor up to 50 and makes models up to 30000 times faster, with a small drop in performance. Our [best model](https://huggingface.co/minishlab/blink-8M) is the most performant static embedding model in the world. See our [results](results/README.md), read our [docs](https://minish.ai/packages/model2vec/introduction), or dive in to see how it works.
+Model2Vec is a library for static models: dense embeddings, sparse retrieval and classifiers that look up a vector per token instead of running a transformer. They're up to 30,000 times faster than transformer-based embeddings on a CPU, and small enough to ship anywhere. Our [best dense model](https://huggingface.co/minishlab/blink-8M) is the strongest static embedding model in the world, and our sparse model is a drop-in replacement for BM25 that outperforms it on most retrieval benchmarks. See our [results](results/README.md) or read our [docs](https://minish.ai/packages/model2vec/introduction).
 
 
 ## Quickstart
 
-Install the lightweight base package with:
+Install the base package with:
 
 ```bash
 pip install model2vec
 ```
 
-You can start using Model2Vec by loading one of our [flagship models from the HuggingFace hub](https://huggingface.co/collections/minishlab/blink). These models are pre-trained and ready to use. The following code snippet shows how to load a model and make embeddings, which you can use for any task, such as  text classification, retrieval, clustering, or building a RAG system:
+Load one of our [pre-trained models from the HuggingFace hub](https://huggingface.co/collections/minishlab/blink) and make embeddings, which you can use for retrieval, classification, clustering or RAG:
+
 ```python
 from model2vec import StaticModel
 
-# Load a model from the HuggingFace hub (in this case the blink-8M model)
 model = StaticModel.from_pretrained("minishlab/blink-8M")
 
-# Make embeddings
 embeddings = model.encode(["It's dangerous to go alone!", "It's a secret to everybody."])
-
-# Make sequences of token embeddings
-token_embeddings = model.encode_as_sequence(["It's dangerous to go alone!", "It's a secret to everybody."])
 ```
-For advanced usage, see our [inference docs](https://minish.ai/packages/model2vec/inference). Instead of using one of our models, you can also distill your own Model2Vec model from a Sentence Transformer model. First, install the `distill` extra with:
+
+### Sparse retrieval
+
+Sparse models can be stored in any inverted index, just like BM25, but need no corpus statistics. Install the `sparse` extra with:
 
 ```bash
-pip install model2vec[distill]
+pip install model2vec[sparse]
 ```
 
-
-Then, you can distill a model in ~30 seconds on a CPU with the following code snippet:
+Then encode documents and queries, and score them with a dot product:
 
 ```python
-from model2vec.distill import distill
+from model2vec.sparse import SparseStaticModel
 
-# Distill a Sentence Transformer model, in this case the BAAI/bge-base-en-v1.5 model
-m2v_model = distill(model_name="BAAI/bge-base-en-v1.5")
+model = SparseStaticModel.from_pretrained("minishlab/shimmer")
 
-# Save the model
-m2v_model.save_pretrained("m2v_model")
+documents = model.encode_document(["It's dangerous to go alone!", "It's a secret to everybody."])
+queries = model.encode_query(["Is it safe to go alone?"])
+
+scores = queries @ documents.T
 ```
 
-For advanced usage, see our [distillation docs](https://minish.ai/packages/model2vec/distillation), which includes some [distillation best practices](https://minish.ai/packages/model2vec/distillation#distillation-best-practices). After distillation, you can also fine-tune the distilled model, or a pre-trained model, for classification, similarity, regression, or pair similarity (e.g. query-document retrieval). First, make sure you install the `train` extras with:
+### Training a classifier
+
+You can fine-tune a pre-trained model for classification, similarity, regression or pair similarity (for example query-document retrieval). Install the `train` extra with:
 
 ```bash
 pip install model2vec[train]
 ```
 
-Then, you can fine-tune a model as follows:
+Then train a classifier as follows:
 
 ```python
 from datasets import load_dataset
@@ -89,7 +86,7 @@ from model2vec.train import StaticModelForClassification
 # Initialize a classifier from a pre-trained model
 classifier = StaticModelForClassification.from_pretrained(path="minishlab/blink-8M")
 
-# Load a dataset. Note: both single and multi-label classification datasets are supported
+# Load a dataset. Both single and multi-label classification datasets are supported
 ds = load_dataset("setfit/subj")
 
 # Train the classifier on text (X) and labels (y)
@@ -99,53 +96,46 @@ classifier.fit(ds["train"]["text"], ds["train"]["label"])
 classification_report = classifier.evaluate(ds["test"]["text"], ds["test"]["label"])
 ```
 
-For advanced usage, see our [training docs](https://minish.ai/packages/model2vec/training).
+Trained models run without `torch`. You can also distill your own static model from any Sentence Transformer, see our [distillation docs](https://minish.ai/packages/model2vec/distillation).
 
 
 ## Main Features
 
-- **State-of-the-Art Performance**: Model2Vec models outperform any other static embeddings (such as GLoVe and BPEmb) by a large margin, as can be seen in our [results](results/README.md).
-- **Small**: Model2Vec reduces the size of a Sentence Transformer model by a factor of up to 50. Our [best model](https://huggingface.co/minishlab/blink-8M) is just ~30 MB on disk, and our smallest model just ~8 MB (making it the smallest model on [MTEB](https://huggingface.co/spaces/mteb/leaderboard)!).
-- **Lightweight Dependencies**: the base package's only major dependency is `numpy`.
-- **Lightning-fast Inference**: up to 30000 times faster on CPU than the original model.
-- **Fast, Dataset-free Distillation**: distill your own model in 30 seconds on a CPU, without a dataset.
-- **Fine-tuning**: fine-tune Model2Vec models for classification, similarity, regression, or pair similarity, and run them without `torch`.
-- **Integrated in many popular libraries**: Model2Vec is integrated direclty into popular libraries such as [Sentence Transformers](https://github.com/UKPLab/sentence-transformers) and [LangChain](https://github.com/langchain-ai/langchain). For more information, see our [integrations documentation](https://minish.ai/packages/model2vec/integrations).
-- **Tightly integrated with HuggingFace hub**: easily share and load models from the HuggingFace hub, using the familiar `from_pretrained` and `push_to_hub`. Our own models can be found [here](https://huggingface.co/minishlab).
-
-## What is Model2Vec?
-
-Model2vec creates a small, fast, and powerful model that outperforms other static embedding models by a large margin on all tasks we could find, while being much faster to create than traditional static embedding models such as GloVe. Like BPEmb, it can create subword embeddings, but with much better performance. Distillation doesn't need _any_ data, just a vocabulary and a model.
-
-The core idea is to forward pass a vocabulary through a sentence transformer model, creating static embeddings for the indiviudal tokens. After this, there are a number of post-processing steps we do that results in our best models, as well as an optional pre-training step to further boost performance. For a more extensive deepdive, please refer to our [official documentation on how Model2Vec works](https://minish.ai/packages/model2vec/introduction#how-mode2vec-works).
+- **Dense and sparse models**: dense embeddings for semantic search, classification and clustering, and sparse models for inverted-index retrieval as a replacement for BM25.
+- **Multilingual and code**: [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) reaches 99% of the performance of [LaBSE](https://huggingface.co/sentence-transformers/LaBSE) on MMTEB, and [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M) outperforms BM25 on code retrieval (CoIR). See our [results](results/README.md).
+- **Small**: our [best dense model](https://huggingface.co/minishlab/blink-8M) has 7.7M parameters and is ~30 MB on disk. Our sparse model, [shimmer](https://huggingface.co/minishlab/shimmer), has 76k parameters and is under 1 MB.
+- **Fast on CPU**: encoding is a token lookup and a sum, done in Rust by [model2vec-rs](https://github.com/MinishLab/model2vec-rs).
+- **Lightweight dependencies**: the base package needs no `torch` or `transformers`, just `numpy`, `tokenizers` and the Rust backend.
+- **Fine-tuning**: fine-tune models for classification, similarity, regression or pair similarity, and run them without `torch`. A fine-tuned classifier scores within 1 point of a fully fine-tuned [all-MiniLM-L6-v2](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) over 26 datasets, while running about 300 times faster (see our [training results](results/README.md#training-results)).
+- **Integrations**: load models directly in [Sentence Transformers](https://github.com/UKPLab/sentence-transformers) and [LangChain](https://github.com/langchain-ai/langchain), and share them on the HuggingFace hub with `from_pretrained` and `push_to_hub`. See our [integrations docs](https://minish.ai/packages/model2vec/integrations).
 
 ## Documentation
 
-Our official documentation can be found [here](https://minish.ai/packages/model2vec/introduction). This includes in-depth documentation on [inference](https://minish.ai/packages/model2vec/inference), [distillation](https://minish.ai/packages/model2vec/distillation), [training](https://minish.ai/packages/model2vec/training), and [integrations](https://minish.ai/packages/model2vec/integrations).
+Our official documentation can be found [here](https://minish.ai/packages/model2vec/introduction). This includes in-depth documentation on [inference](https://minish.ai/packages/model2vec/inference), [training](https://minish.ai/packages/model2vec/training), [distillation](https://minish.ai/packages/model2vec/distillation) and [integrations](https://minish.ai/packages/model2vec/integrations).
 
 For details on the Rust backend and which dtypes to use, see [internals](docs/internals.md).
 
 
 ## Model List
 
-We provide a number of models that can be used out of the box. These models are available on the [HuggingFace hub](https://huggingface.co/collections/minishlab/blink) and can be loaded using the `from_pretrained` method. The models are listed below.
+These models are available on the [HuggingFace hub](https://huggingface.co/minishlab) and can be loaded with `from_pretrained`.
 
-
-
-| Model                                                                 | Language    | Sentence Transformer                                            | Params  | Task      |
-|-----------------------------------------------------------------------|------------|-----------------------------------------------------------------|---------|-----------|
-| [blink-8M](https://huggingface.co/minishlab/blink-8M)                 | English      | [bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5) | 7.7M    | General   |
-| [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) | Multilingual | [bge-m3](https://huggingface.co/BAAI/bge-m3)      | 64.0M   | General   |
-| [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M)     | Code         | [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed) | 16.0M   | Code      |
+| Model                                                                 | Language     | Base model                                                       | Params  | Task             |
+|-----------------------------------------------------------------------|--------------|------------------------------------------------------------------|---------|------------------|
+| [blink-8M](https://huggingface.co/minishlab/blink-8M)                 | English      | [bge-base-en-v1.5](https://huggingface.co/BAAI/bge-base-en-v1.5) | 7.7M    | General          |
+| [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) | Multilingual | [bge-m3](https://huggingface.co/BAAI/bge-m3)        | 64.0M   | General          |
+| [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M)     | Code         | [CodeRankEmbed](https://huggingface.co/nomic-ai/CodeRankEmbed)   | 16.0M   | Code             |
+| [shimmer](https://huggingface.co/minishlab/shimmer)                     | English      | [blink-8M](https://huggingface.co/minishlab/blink-8M)            | 76k     | Sparse retrieval |
 
 
 
 ## Results
 
-We have performed extensive experiments to evaluate the performance of Model2Vec models. The results are documented in the [results](results/README.md) folder. The results are presented in the following sections:
-- [MTEB Results](results/README.md#mteb-results)
-- [MMTEB Results](results/README.md#mmteb-results)
-- [Retrieval Results](results/README.md#retrieval-results)
+We have performed extensive experiments to evaluate the performance of Model2Vec models. The results are documented in the [results](results/README.md) folder:
+- [MTEB Results](results/README.md#mteb-results-english)
+- [MMTEB Results](results/README.md#mmteb-results-multilingual)
+- [Sparse Retrieval Results](results/README.md#sparse-retrieval-results)
+- [CoIR Results](results/README.md#coir-results-code)
 - [Training Results](results/README.md#training-results)
 
 ## Acknowledgements

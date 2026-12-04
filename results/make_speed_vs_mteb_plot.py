@@ -41,14 +41,14 @@ class Result:
 
 
 RESULTS: list[Result] = [
-    Result("bge-base-en-v1.5", "BAAI/bge-base-en-v1.5", "ST", "Transformer", 60.77, 109.0),
-    Result("all-MiniLM-L6-v2", "sentence-transformers/all-MiniLM-L6-v2", "ST", "Transformer", 55.93, 23.0),
+    Result("bge-base-en-v1.5", "BAAI/bge-base-en-v1.5", "ST", "Transformer", 65.14, 109.0),
+    Result("all-MiniLM-L6-v2", "sentence-transformers/all-MiniLM-L6-v2", "ST", "Transformer", 59.03, 23.0),
     Result(
         "GloVe 6B 300d",
         "sentence-transformers/average_word_embeddings_glove.6B.300d",
         "ST",
         "Word embeddings",
-        45.82,
+        46.13,
         120.0,
     ),
     Result("blink-8M", "minishlab/blink-8m", "M2V", "Model2Vec", 55.35, 7.68),
@@ -128,7 +128,7 @@ def make_plot(speeds: dict[str, float]) -> plt.Figure:
     ax.xaxis.set_major_locator(FixedLocator([10**exponent for exponent in range(1, 7)]))
     ax.xaxis.set_minor_locator(NullLocator())
     ax.xaxis.set_major_formatter(FuncFormatter(_format_speed))
-    ax.set_ylim(44, 63)
+    ax.set_ylim(44, 68)
     ax.set_yticks(range(45, 65, 5))
 
     ax.grid(True, color=GRID, linewidth=1)
@@ -139,7 +139,7 @@ def make_plot(speeds: dict[str, float]) -> plt.Figure:
     ax.tick_params(colors=TEXT_SECONDARY, labelsize=9, length=0, pad=6)
 
     ax.set_xlabel("Samples per second (log scale)", color=TEXT_SECONDARY, fontsize=10, labelpad=8)
-    ax.set_ylabel("Average MTEB score", color=TEXT_SECONDARY, fontsize=10, labelpad=8)
+    ax.set_ylabel("MTEB score (mean over tasks)", color=TEXT_SECONDARY, fontsize=10, labelpad=8)
 
     fig.text(0.06, 0.95, "MTEB score vs. encoding speed", fontsize=14, weight="bold", color=TEXT_PRIMARY)
     fig.text(
