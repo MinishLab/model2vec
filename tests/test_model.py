@@ -1,3 +1,4 @@
+import copy
 from pathlib import Path
 
 import numpy as np
@@ -124,7 +125,9 @@ def test_encode_as_tokens_empty(
 
     encoded_list = model.encode_as_sequence(["", ""])
     out = [np.zeros(shape=(0, 2), dtype=model.embedding.dtype) for _ in range(2)]
-    assert [np.array_equal(x, y) for x, y in zip(encoded_list, out)]
+    assert all(np.array_equal(x, y) for x, y in zip(encoded_list, out))
+
+    assert model.encode_as_sequence([]) == []
 
 
 def test_encode_empty_sentence(
@@ -314,24 +317,39 @@ def test_set_max_length(mock_vectors: np.ndarray, mock_tokenizer: Tokenizer) -> 
     """Tests whether the max_length is set correctly."""
     model = StaticModel(mock_vectors, mock_tokenizer, {}, max_length=128)
     assert model.config == {"normalize": False, "max_length": 128}
-    assert model.tokenizer.truncation["max_length"] == 128
-    model.max_length = 256
-    assert model.config == {"normalize": False, "max_length": 256}
-    assert model.tokenizer.truncation["max_length"] == 256
+    model.max_length = 1
+    assert model.config == {"normalize": False, "max_length": 1}
+    assert model.tokenize(["word1 word2 word3"]) == [model.tokenize(["word1"])[0]]
     model.max_length = None
     assert model.config == {"normalize": False, "max_length": None}
+    assert len(model.tokenize(["word1 word2 word3"])[0]) == 3
     assert model.tokenizer.truncation is None
 
 
+def test_save_writes_max_length_as_truncation(
+    mock_vectors: np.ndarray, mock_tokenizer: Tokenizer, tmp_path: Path
+) -> None:
+    """Tests that the saved tokenizer truncates to `max_length`, without changing the model's tokenizer."""
+    tokenizer = copy.deepcopy(mock_tokenizer)
+    tokenizer.enable_truncation(512)
+    model = StaticModel(mock_vectors, tokenizer, {}, max_length=4)
+    model.save_pretrained(tmp_path / "four")
+    assert Tokenizer.from_file(str(tmp_path / "four" / "tokenizer.json")).truncation["max_length"] == 4
+    assert model.tokenizer.truncation["max_length"] == 512
+
+    model.max_length = None
+    model.save_pretrained(tmp_path / "none")
+    assert Tokenizer.from_file(str(tmp_path / "none" / "tokenizer.json")).truncation is None
+    assert StaticModel.from_pretrained(tmp_path / "none").max_length is None
+
+
 def test_models_do_not_share_tokenizer(mock_vectors: np.ndarray, mock_tokenizer: Tokenizer) -> None:
-    """Tests that two models built from the same tokenizer object have independent truncation state."""
-    model_a = StaticModel(mock_vectors, mock_tokenizer, {}, max_length=128)
-    model_b = StaticModel(mock_vectors, mock_tokenizer, {}, max_length=256)
+    """Tests that two models built from the same tokenizer object each have their own copy."""
+    model_a = StaticModel(mock_vectors, mock_tokenizer, {})
+    model_b = StaticModel(mock_vectors, mock_tokenizer, {})
 
-    model_b.max_length = 8
-
-    assert model_a.tokenizer.truncation["max_length"] == 128
-    assert model_b.tokenizer.truncation["max_length"] == 8
+    assert model_a.tokenizer is not mock_tokenizer
+    assert model_a.tokenizer is not model_b.tokenizer
 
 
 def test_dim(mock_vectors: np.ndarray, mock_tokenizer: Tokenizer, mock_config: dict[str, str]) -> None:
@@ -475,3 +493,35 @@ def test_pickle_and_copy_with_rust_backend(mock_vectors: np.ndarray, mock_tokeni
     expected = model.encode(["word1 word2"])
     for clone in (pickle.loads(pickle.dumps(model)), copy.deepcopy(model), copy.copy(model)):
         np.testing.assert_allclose(clone.encode(["word1 word2"]), expected)
+
+
+def test_unpickle_state_without_rust_backend(mock_vectors: np.ndarray, mock_tokenizer: Tokenizer) -> None:
+    """Test that a pickled state from before the Rust backend was cached can still encode."""
+    model = StaticModel(vectors=mock_vectors, tokenizer=mock_tokenizer)
+    state = model.__getstate__()
+    del state["_rust_backend"]
+    clone = StaticModel.__new__(StaticModel)
+    clone.__setstate__(state)
+    np.testing.assert_allclose(clone.encode(["word1 word2"]), model.encode(["word1 word2"]))
+
+
+@pytest.mark.parametrize("max_length", [None, 1, 3])
+def test_tokenize_matches_encode_truncation(
+    mock_vectors: np.ndarray, mock_tokenizer: Tokenizer, max_length: int | None
+) -> None:
+    """Test that tokenize gives the ids that encode pools, truncated as encode_as_sequence truncates them."""
+    model = StaticModel(vectors=mock_vectors, tokenizer=mock_tokenizer, max_length=max_length)
+    texts = ["word1 unknown word2 word3 word1", "word3", ""]
+    ids, offsets = model.rust_tokenizer.tokenize(texts, max_length=max_length)
+    expected = [ids[start:end].tolist() for start, end in zip(offsets[:-1], offsets[1:])]
+    assert model.tokenize(texts) == expected
+    assert [len(seq) for seq in model.encode_as_sequence(texts, max_length=max_length)] == [len(x) for x in expected]
+
+
+def test_rust_tokenizer(mock_vectors: np.ndarray, mock_tokenizer: Tokenizer) -> None:
+    """Test that the Rust tokenizer is the backend's tokenizer and gives the ids of `tokenize`."""
+    model = StaticModel(vectors=mock_vectors, tokenizer=mock_tokenizer)
+    ids, offsets = model.rust_tokenizer.tokenize(["word1 word2", "word3"])
+    assert offsets.tolist() == [0, 2, 3]
+    assert [ids[:2].tolist(), ids[2:].tolist()] == model.tokenize(["word1 word2", "word3"])
+    assert model.rust_tokenizer.vocab_size == model._get_rust_backend().tokenizer.vocab_size

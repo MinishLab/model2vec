@@ -10,10 +10,9 @@ class _UnsetType:
 _UNSET = _UnsetType()
 
 
-class StaticModelConfig(TypedDict, total=False):
-    """The metadata config stored alongside a model2vec model, e.g. in `config.json`."""
+class BaseStaticModelConfig(TypedDict, total=False):
+    """The metadata config shared by dense and sparse model2vec models, e.g. in `config.json`."""
 
-    normalize: bool
     max_length: int | None
     model_type: str
     architectures: list[str]
@@ -28,7 +27,13 @@ class StaticModelConfig(TypedDict, total=False):
     head_config: dict[str, Any]
 
 
-class SparseStaticModelConfig(StaticModelConfig, total=False):
+class StaticModelConfig(BaseStaticModelConfig, total=False):
+    """The metadata config stored alongside a model2vec model, e.g. in `config.json`."""
+
+    normalize: bool
+
+
+class SparseStaticModelConfig(BaseStaticModelConfig, total=False):
     """The metadata config stored alongside a sparse model2vec model."""
 
     k1: float
