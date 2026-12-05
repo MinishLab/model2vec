@@ -91,9 +91,9 @@ Our sparse model, [shimmer](https://huggingface.co/minishlab/shimmer), is a drop
 
 | Benchmark | blink-8M | BM25 | shimmer |
 |:--|--:|--:|--:|
-| BEIR-15 | 37.7 | 41.3 | 42.3 |
-| Decon-BEIR | 46.7 | 49.8 | 50.0 |
-| RTEB(eng, beta) | 30.8 | 32.2 | 39.4 |
+| BEIR-15 | 37.7 | 41.3 | 43.0 |
+| Decon-BEIR | 45.0 | 48.5 | 50.8 |
+| RTEB(eng, beta) | 30.8 | 32.2 | 39.6 |
 
 - **BEIR-15** is BEIR with CQADupStack (the mean over its 12 subforums) and MS MARCO dev.
 - **Decon-BEIR** is LightOn's decontaminated BEIR.
