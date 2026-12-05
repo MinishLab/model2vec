@@ -98,6 +98,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         """Restore the state from pickling, keeping the sparse codes read-only."""
         vars(self).update(state)
         self._embedding = _read_only_csr(self._embedding)
+        self._diagonal = self._embedding.diagonal()
         self._query_weights = None
 
     @property
