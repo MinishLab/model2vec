@@ -41,6 +41,7 @@ _POOL_EXPONENT = 0.7
 
 class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
     _embedding: csr_matrix
+    _diagonal: np.ndarray
     _query_weights: np.ndarray | None
 
     def __init__(
@@ -106,7 +107,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
 
     @embedding.setter
     def embedding(self, value: csr_matrix | np.ndarray) -> None:
-        """Validate and store the sparse codes, and reset the query weights.
+        """Validate and store the sparse codes, keep their diagonal, and reset the query weights.
 
         :param value: The sparse code of each token.
         :raises ValueError: If the matrix is not square, does not have a row per token, or contains negative or
@@ -128,6 +129,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
             codes = codes.copy()
             codes.sum_duplicates()
         self._embedding = _read_only_csr(codes)
+        self._diagonal = codes.diagonal()
         self._query_weights = None
 
     @property
@@ -149,7 +151,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
     def query_weights(self) -> np.ndarray:
         """Get the query weight of each token: its own code value to the power norm_coefficient, or 0 if that is 0."""
         if self._query_weights is None:
-            diagonal = self.embedding.diagonal().astype(self._dtype)
+            diagonal = self._diagonal.astype(self._dtype)
             weights = np.zeros_like(diagonal)
             positive = diagonal > 0
             weights[positive] = diagonal[positive] ** self.norm_coefficient
@@ -416,7 +418,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
             code values.
         :return: The encoded documents as a CSR matrix.
         """
-        lengths = np.asarray(bag @ self.embedding.diagonal()).ravel()
+        lengths = np.asarray(bag @ self._diagonal).ravel()
         length_norm = np.maximum(lengths, 1).astype(self._dtype) ** -self.length_exponent
         pooled = csr_matrix(bag @ self.embedding)
         pooled.data = pooled.data**_POOL_EXPONENT * np.repeat(length_norm, np.diff(pooled.indptr))
