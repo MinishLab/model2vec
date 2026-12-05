@@ -89,6 +89,8 @@ def test_initialization(
         "k1": K1,
         "norm_coefficient": NORM_COEFFICIENT,
         "length_exponent": LENGTH_EXPONENT,
+        "pool_exponent": 0.5,
+        "length_norm": "tokens",
     }
     assert mock_config == original_config
 

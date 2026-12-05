@@ -39,3 +39,5 @@ class SparseStaticModelConfig(BaseStaticModelConfig, total=False):
     k1: float
     norm_coefficient: float
     length_exponent: float
+    pool_exponent: float
+    length_norm: str
