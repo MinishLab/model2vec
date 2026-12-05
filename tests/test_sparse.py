@@ -51,7 +51,8 @@ def mock_sparse_model(mock_sparse_vectors: csr_matrix, mock_tokenizer: Tokenizer
 def _expected_document(token_ids: list[int]) -> np.ndarray:
     """Compute the expected document encoding densely."""
     summed = _CODES[token_ids].sum(axis=0)
-    pooled = np.sqrt(summed) / max(len(token_ids), 1) ** LENGTH_EXPONENT
+    length = np.diag(_CODES)[token_ids].sum()
+    pooled = summed**0.7 / max(length, 1) ** LENGTH_EXPONENT
     return pooled * (K1 + 1) / (pooled + K1)
 
 
@@ -89,8 +90,6 @@ def test_initialization(
         "k1": K1,
         "norm_coefficient": NORM_COEFFICIENT,
         "length_exponent": LENGTH_EXPONENT,
-        "pool_exponent": 0.5,
-        "length_norm": "tokens",
     }
     assert mock_config == original_config
 
@@ -543,7 +542,8 @@ def _reference_encoding(
             rows.append(np.sqrt(counts) * model.query_weights)
         else:
             summed = np.asarray(model.embedding.T @ counts).ravel()
-            pooled = np.sqrt(summed) / max(len(ids), 1) ** model.length_exponent
+            length = model.embedding.diagonal() @ counts
+            pooled = summed**0.7 / max(length, 1) ** model.length_exponent
             rows.append(pooled * (model.k1 + 1) / (pooled + model.k1))
     return np.vstack(rows)
 

@@ -36,10 +36,7 @@ _SENTENCE_TRANSFORMERS_MODULE_FILE = Path(__file__).parent / "sentence-transform
 _SENTENCE_TRANSFORMERS_MODULE_TYPE = f"{_SENTENCE_TRANSFORMERS_MODULE_FILE.stem}.SparseStaticEmbedding"
 _SENTENCE_TRANSFORMERS_MODULES = [{"idx": 0, "name": "0", "path": "", "type": _SENTENCE_TRANSFORMERS_MODULE_TYPE}]
 _SENTENCE_TRANSFORMERS_CONFIG = {"model_type": "SparseEncoder", "similarity_fn_name": "dot"}
-
-DEFAULT_POOL_EXPONENT = 0.5
-_LENGTH_NORMS = ("tokens", "norm")
-DEFAULT_LENGTH_NORM = "tokens"
+_POOL_EXPONENT = 0.7
 
 
 class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
@@ -58,15 +55,12 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         k1: float,
         norm_coefficient: float,
         length_exponent: float,
-        pool_exponent: float = DEFAULT_POOL_EXPONENT,
-        length_norm: str = DEFAULT_LENGTH_NORM,
     ) -> None:
         """Initialize the SparseStaticModel.
 
         Each token has a sparse code over the tokens of the vocabulary. A document is the summed codes of its tokens
-        to the pool exponent (a square root by default), divided by its length to the length exponent, and saturated
-        as BM25 does with b = 0. The length is the token count by default, or the sum of the tokens' own code values
-        if `length_norm` is "norm".
+        to the power 0.7, divided by its length to the length exponent, and saturated as BM25 does with b = 0. Its
+        length is the sum of its tokens' own code values, so frequent tokens with small codes count for less.
         A query token only activates itself: a query is the square root of its token counts, multiplied by the query
         weight of each token, which is its own code value to the power norm_coefficient.
         Scoring is the dot product of `encode_query` and `encode_document`.
@@ -86,10 +80,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
             Written to `config["norm_coefficient"]`.
         :param length_exponent: The power of the length each document is divided by.
             Written to `config["length_exponent"]`.
-        :param pool_exponent: The power of the summed codes of a document's tokens. Must be positive.
-            Written to `config["pool_exponent"]`.
-        :param length_norm: "tokens" to measure a document's length as its token count, or "norm" as the sum of
-            its tokens' own code values. Written to `config["length_norm"]`.
         """
         super().__init__(
             tokenizer=tokenizer,
@@ -102,8 +92,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         self.k1 = k1
         self.norm_coefficient = norm_coefficient
         self.length_exponent = length_exponent
-        self.pool_exponent = pool_exponent
-        self.length_norm = length_norm
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Restore the state from pickling, keeping the sparse codes read-only."""
@@ -218,41 +206,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         self._length_exponent = value
         self._update_config("length_exponent", value)
 
-    @property
-    def pool_exponent(self) -> float:
-        """Get the pool exponent."""
-        return self._pool_exponent
-
-    @pool_exponent.setter
-    def pool_exponent(self, value: float) -> None:
-        """Validate the pool exponent and update the config.
-
-        :param value: The new pool exponent.
-        :raises ValueError: If the pool exponent is not positive and finite.
-        """
-        _check_finite("pool_exponent", value)
-        if not value > 0:
-            raise ValueError(f"pool_exponent must be positive, but got {value}.")
-        self._pool_exponent = value
-        self._update_config("pool_exponent", value)
-
-    @property
-    def length_norm(self) -> str:
-        """Get the length measure: "tokens" or "norm"."""
-        return self._length_norm
-
-    @length_norm.setter
-    def length_norm(self, value: str) -> None:
-        """Validate the length measure and update the config.
-
-        :param value: The new length measure.
-        :raises ValueError: If the length measure is unknown.
-        """
-        if value not in _LENGTH_NORMS:
-            raise ValueError(f"length_norm must be one of {_LENGTH_NORMS}, but got {value!r}.")
-        self._length_norm = value
-        self._update_config("length_norm", value)
-
     def save_pretrained(self, path: PathLike, model_name: str | None = None, subfolder: str | None = None) -> None:
         """Save the pretrained sparse model.
 
@@ -356,8 +309,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
                 "`k1`, `norm_coefficient` and `length_exponent` must be present in the model's config, or passed to "
                 "`from_pretrained`."
             )
-        pool_exponent = config.get("pool_exponent", DEFAULT_POOL_EXPONENT)
-        length_norm = config.get("length_norm", DEFAULT_LENGTH_NORM)
 
         return cls(
             vectors=embeddings,
@@ -371,8 +322,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
             k1=k1,
             norm_coefficient=norm_coefficient,
             length_exponent=length_exponent,
-            pool_exponent=pool_exponent,
-            length_norm=length_norm,
         )
 
     def encode(self, sentences: str | Sequence[str], *, max_length: int | None | _UnsetType = _UNSET) -> csr_matrix:
@@ -463,14 +412,14 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         """Encode a batch of documents into sparse vectors.
 
         :param bag: The token counts of each document.
-        :param lengths: The token count of each document.
+        :param lengths: The token count of each document. Unused: a document's length is the sum of its tokens' own
+            code values.
         :return: The encoded documents as a CSR matrix.
         """
-        if self._length_norm == "norm":
-            lengths = np.asarray(bag @ self.embedding.diagonal()).ravel()
+        lengths = np.asarray(bag @ self.embedding.diagonal()).ravel()
         length_norm = np.maximum(lengths, 1).astype(self._dtype) ** -self.length_exponent
         pooled = csr_matrix(bag @ self.embedding)
-        pooled.data = pooled.data**self._pool_exponent * np.repeat(length_norm, np.diff(pooled.indptr))
+        pooled.data = pooled.data**_POOL_EXPONENT * np.repeat(length_norm, np.diff(pooled.indptr))
         return self.saturate(pooled)
 
     def _encode_query_batch(self, bag: csr_matrix, lengths: np.ndarray) -> csr_matrix:
