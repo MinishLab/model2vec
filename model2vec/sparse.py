@@ -44,7 +44,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
     _embedding: csr_matrix
     _diagonal: np.ndarray
     _query_weights: np.ndarray | None
-    _idf_weights: np.ndarray | None
+    _idf_weights: np.ndarray | None = None
 
     def __init__(
         self,
@@ -102,7 +102,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         self._embedding = _read_only_csr(self._embedding)
         self._diagonal = self._embedding.diagonal()
         self._query_weights = None
-        vars(self).setdefault("_idf_weights", None)
 
     @property
     def embedding(self) -> csr_matrix:
@@ -135,7 +134,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         self._embedding = _read_only_csr(codes)
         self._diagonal = codes.diagonal()
         self._query_weights = None
-        self._idf_weights = None
 
     @property
     def dim(self) -> int:
@@ -154,15 +152,13 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
 
     @property
     def query_weights(self) -> np.ndarray:
-        """Get the query weight of each token: its own code value to the power norm_coefficient, or 0 if that is 0.
-
-        After `fit`, each weight is also multiplied by the token's IDF in the fitted corpus to the power 0.75.
-        """
+        """Get the query weight of each token: its own code value to the power norm_coefficient, or 0 if that is 0."""
         if self._query_weights is None:
             diagonal = self._diagonal.astype(self._dtype)
             weights = np.zeros_like(diagonal)
             positive = diagonal > 0
             weights[positive] = diagonal[positive] ** self.norm_coefficient
+            # Apply the corpus IDF weights from `fit`.
             if self._idf_weights is not None:
                 weights *= self._idf_weights
             weights.setflags(write=False)
@@ -346,26 +342,18 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         """
         return self._encode_sparse(sentences, batch_fn=self._encode_document_batch, max_length=max_length)
 
-    def fit(
-        self, corpus: Sequence[str], *, max_length: int | None | _UnsetType = _UNSET, batch_size: int = 10_000
-    ) -> SparseStaticModel:
+    def fit(self, corpus: Sequence[str], *, max_length: int | None | _UnsetType = _UNSET) -> SparseStaticModel:
         """Weight query tokens by their inverse document frequency (IDF) in the corpus that will be searched.
 
         :param corpus: The documents that will be searched.
         :param max_length: The maximum length of the documents. If not passed, the model's `max_length` is used.
-        :param batch_size: The number of documents tokenized at a time.
         :return: The model itself.
         """
         if isinstance(max_length, _UnsetType):
             max_length = self.max_length
-        documents = list(corpus)
-        doc_freq = np.zeros(_csr_shape(self.embedding)[0], dtype=np.int64)
-        for start in range(0, len(documents), batch_size):
-            ids, offsets = self._tokenize_flat(documents[start : start + batch_size], max_length)
-            bag, _ = self._bag(ids, offsets)
-            doc_freq += np.bincount(bag.indices, minlength=len(doc_freq))
-        n_docs = len(documents)
-        idf = np.log1p((n_docs - doc_freq + 0.5) / (doc_freq + 0.5))
+        bag, _ = self._bag(*self._tokenize_flat(list(corpus), max_length))
+        doc_freq = np.bincount(bag.indices, minlength=bag.shape[1])
+        idf = np.log1p((bag.shape[0] - doc_freq + 0.5) / (doc_freq + 0.5))
         self._idf_weights = (idf**_IDF_EXPONENT).astype(self._dtype)
         self._query_weights = None
         return self
