@@ -351,9 +351,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
     ) -> SparseStaticModel:
         """Weight query tokens by their inverse document frequency (IDF) in the corpus that will be searched.
 
-        This helps most on domain-specific corpora (legal, finance, code) and can hurt on general-knowledge corpora
-        such as Wikipedia. Only query weights change: documents encode the same with or without it.
-
         :param corpus: The documents that will be searched.
         :param max_length: The maximum length of the documents. If not passed, the model's `max_length` is used.
         :param batch_size: The number of documents tokenized at a time.
