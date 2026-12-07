@@ -277,6 +277,16 @@ def test_norm_coefficient_setter_updates_query_encoding(mock_sparse_model: Spars
     assert np.isclose(out[3], 3.0)
 
 
+def test_fit_weights_queries_by_corpus_idf(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that fit scales query weights by corpus IDF and leaves documents unchanged."""
+    document = mock_sparse_model.encode_document("word1 word2").toarray()
+    mock_sparse_model.fit(["word1 word2", "word1", "word1 word3"])
+    idf = np.log1p((3 - np.array([3, 1]) + 0.5) / (np.array([3, 1]) + 0.5)) ** 0.75
+    query = mock_sparse_model.encode_query("word1 word2").toarray()[0]
+    assert np.allclose(query[[1, 2]], _expected_query([1, 2])[[1, 2]] * idf)
+    assert np.allclose(mock_sparse_model.encode_document("word1 word2").toarray(), document)
+
+
 def test_query_tokens_with_zero_weight_are_dropped(mock_tokenizer: Tokenizer) -> None:
     """Test that query tokens with a zero code value are not stored."""
     codes = _CODES.copy()
