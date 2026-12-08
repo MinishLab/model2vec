@@ -2,9 +2,25 @@ import logging
 from pathlib import Path
 from typing import Any
 
+import yaml
 from huggingface_hub import ModelCard, ModelCardData
+from huggingface_hub.repocard import REGEX_YAML_BLOCK
 
 logger = logging.getLogger(__name__)
+
+
+class _HubYamlLoader(yaml.SafeLoader):
+    """A safe YAML loader that, like the Hugging Face Hub, only reads `true` and `false` as booleans."""
+
+
+def _construct_bool(loader: _HubYamlLoader, node: yaml.ScalarNode) -> bool | str:
+    """Construct a boolean from `true` or `false`, and keep words such as `no` or `on` as strings."""
+    if node.value.lower() in ("true", "false"):
+        return loader.construct_yaml_bool(node)
+    return node.value
+
+
+_HubYamlLoader.add_constructor("tag:yaml.org,2002:bool", _construct_bool)
 
 
 def create_model_card(
@@ -50,8 +66,13 @@ def get_metadata_from_readme(readme_path: Path) -> dict[str, Any]:
     if not readme_path.exists():
         logger.info(f"README file not found in {readme_path}. No model card loaded.")
         return {}
-    model_card = ModelCard.load(readme_path)
-    data: dict[str, Any] = model_card.data.to_dict()
+    match = REGEX_YAML_BLOCK.search(readme_path.read_text(encoding="utf-8"))
+    metadata = yaml.load(match.group(2), Loader=_HubYamlLoader) if match else None
+    if metadata is None:
+        metadata = {}
+    if not isinstance(metadata, dict):
+        raise ValueError(f"The metadata block in {readme_path} should be a dict.")
+    data: dict[str, Any] = ModelCardData(**metadata).to_dict()
     if not data:
         logger.info("File README.md exists, but was empty. No model card loaded.")
     return data

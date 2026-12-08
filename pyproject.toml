@@ -29,6 +29,7 @@ dependencies = [
     "tokenizers>=0.22,<1.0.0",
     "tqdm",
     "huggingface-hub>=1.0.0",
+    "pyyaml",
     "model2vec-rs>=0.6.0,<0.7.0",
 ]
 
@@ -57,8 +58,7 @@ dev = [
     "pytest",
     "pytest-cov",
     "ruff",
-    "setuptools",
-]
+    "setuptools",]
 
 distill = ["torch", "transformers<5.4.0", "skeletoken>=0.6.0,<0.7.0"]
 onnx = ["onnx", "torch", "onnxruntime", "onnxscript", "skeletoken>=0.6.0,<0.7.0"]
@@ -116,6 +116,10 @@ require-return-section-when-returning-nothing = false
 [tool.mypy]
 python_version = "3.10"
 warn_unused_configs = true
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = "yaml"
 ignore_missing_imports = true
 
 [tool.setuptools_scm]
