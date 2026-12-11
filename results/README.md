@@ -102,6 +102,26 @@ Our sparse model, [shimmer](https://huggingface.co/minishlab/shimmer), is a drop
 
 [shimmer](https://huggingface.co/minishlab/shimmer) outperforms BM25 on all three benchmarks without using any corpus statistics, and outperforms blink-8M by a wide margin. For per-dataset results, see the [model card](https://huggingface.co/minishlab/shimmer).
 
+### Multilingual
+
+[shimmer-multilingual](https://huggingface.co/minishlab/shimmer-multilingual) is built from [blink-multilingual-64M](https://huggingface.co/minishlab/blink-multilingual-64M) in the same way. All scores are nDCG@10.
+
+| Benchmark | blink-multilingual-64M | BM25 | shimmer-multilingual |
+|:--|--:|--:|--:|
+| MIRACL | 23.8 | 20.4 | 34.4 |
+| NanoMIRACL | 65.4 | 52.3 | 66.2 |
+| MNanoBEIR | 41.2 | 43.9 | 48.1 |
+| MMTEB(Multilingual, v2.1) retrieval | 48.8 | 44.2 | 51.9 |
+| RTEB(beta) | 27.6 | 36.8 | 38.6 |
+
+- **MIRACL** is the MIRACL dev set with every corpus in full, all 18 languages.
+- **NanoMIRACL** and **MNanoBEIR** come from [HAKARI-Bench](https://github.com/hakari-bench/hakari-bench): MIRACL reduced to 10,000 documents per language, and NanoBEIR in 14 languages.
+- **MMTEB(Multilingual, v2.1) retrieval** is the retrieval part of the MMTEB leaderboard, without the synthetic LEMBPasskeyRetrieval.
+- **RTEB** is the main RTEB set.
+- **BM25** is MTEB's leaderboard baseline (`baseline-bm25s`: k1 = 1.5, b = 0.75, with language-specific stop words and stemmers).
+
+shimmer-multilingual outperforms BM25 and blink-multilingual-64M on all five benchmarks. For per-language and per-task results, see the [model card](https://huggingface.co/minishlab/shimmer-multilingual).
+
 ## CoIR Results (Code)
 
 [blink-code-16M](https://huggingface.co/minishlab/blink-code-16M) is evaluated on [CoIR](https://github.com/CoIR-team/coir), the standard code retrieval benchmark: 10 tasks covering text-to-code, code-to-code, code-to-text and code Q&A. All scores are nDCG@10. We compare against BM25 and our older code models.
