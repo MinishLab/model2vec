@@ -20,7 +20,7 @@ import numpy as np
 from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
 
-from model2vec.base import DEFAULT_MAX_LENGTH, BaseStaticModel, PathLike
+from model2vec.base import BaseStaticModel, PathLike
 from model2vec.model import _read_only
 from model2vec.persistence.persistence import (
     SPARSE_DATA_KEY,
@@ -75,7 +75,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         :param base_model_name: The used base model name. Used for creating a model card.
         :param language: The language of the model. Used for creating a model card.
         :param max_length: The default maximum sequence length (in tokens) used by `encode` when its own
-            `max_length` argument is not passed. Defaults to 512; pass None to disable truncation.
+            `max_length` argument is not passed. Defaults to None, which disables truncation.
         :param k1: The BM25 term frequency saturation of the document weights. Must be positive.
             Written to `config["k1"]`.
         :param norm_coefficient: The power of its own code value that weights a query token.
@@ -268,7 +268,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         :param token: The huggingface token to use.
         :param subfolder: The subfolder to load from.
         :param max_length: The default maximum sequence length (in tokens) for `encode`. If not passed, the
-            value from the model's config is used, falling back to 512 if the config does not specify one.
+            value from the model's config is used, falling back to None if the config does not specify one.
             Pass None to disable truncation.
         :param force_download: Whether to force the download of the model. If False, the model is only downloaded if it is not
             already present in the cache.
@@ -301,9 +301,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
             config=cast(SparseStaticModelConfig, config),
             base_model_name=metadata.get("base_model"),
             language=metadata.get("language"),
-            max_length=config.get("max_length", DEFAULT_MAX_LENGTH)
-            if isinstance(max_length, _UnsetType)
-            else max_length,
+            max_length=config.get("max_length") if isinstance(max_length, _UnsetType) else max_length,
             k1=k1,
             norm_coefficient=norm_coefficient,
             length_exponent=length_exponent,
