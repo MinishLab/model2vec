@@ -10,11 +10,12 @@ for extra_dependency in get_package_extras("model2vec", _REQUIRED_EXTRA):
 import json
 import math
 import shutil
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from logging import getLogger
 from pathlib import Path
 from typing import Any, cast
 
+import model2vec_rs
 import numpy as np
 from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
@@ -40,9 +41,9 @@ _POOL_EXPONENT = 0.7
 
 
 class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
+    _RUST_CACHES = ("_rust_backend",)
+    _rust_backend: tuple[csr_matrix, model2vec_rs.SparseStaticModel] | None
     _embedding: csr_matrix
-    _diagonal: np.ndarray
-    _query_weights: np.ndarray | None
 
     def __init__(
         self,
@@ -51,7 +52,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         config: SparseStaticModelConfig | None = None,
         base_model_name: str | None = None,
         language: list[str] | None = None,
-        max_length: int | None = DEFAULT_MAX_LENGTH,
+        max_length: int | None = None,
         *,
         k1: float,
         norm_coefficient: float,
@@ -96,10 +97,11 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
 
     def __setstate__(self, state: dict[str, Any]) -> None:
         """Restore the state from pickling, keeping the sparse codes read-only."""
+        for name in ("_rust_tokenizer", "_diagonal", "_query_weights"):
+            state.pop(name, None)
         vars(self).update(state)
         self._embedding = _read_only_csr(self._embedding)
-        self._diagonal = self._embedding.diagonal()
-        self._query_weights = None
+        self._rust_backend = None
 
     @property
     def embedding(self) -> csr_matrix:
@@ -108,7 +110,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
 
     @embedding.setter
     def embedding(self, value: csr_matrix | np.ndarray) -> None:
-        """Validate and store the sparse codes, keep their diagonal, and reset the query weights.
+        """Validate and store the sparse codes.
 
         :param value: The sparse code of each token.
         :raises ValueError: If the matrix is not square, does not have a row per token, or contains negative or
@@ -130,8 +132,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
             codes = codes.copy()
             codes.sum_duplicates()
         self._embedding = _read_only_csr(codes)
-        self._diagonal = codes.diagonal()
-        self._query_weights = None
 
     @property
     def dim(self) -> int:
@@ -142,23 +142,6 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
     def embedding_dtype(self) -> str:
         """Get the dtype (precision) of the sparse codes."""
         return np.dtype(self.embedding.dtype).name
-
-    @property
-    def _dtype(self) -> np.dtype:
-        """Get the floating point dtype of the encoded vectors."""
-        return np.result_type(self.embedding.dtype, np.float32)
-
-    @property
-    def query_weights(self) -> np.ndarray:
-        """Get the query weight of each token: its own code value to the power norm_coefficient, or 0 if that is 0."""
-        if self._query_weights is None:
-            diagonal = self._diagonal.astype(self._dtype)
-            weights = np.zeros_like(diagonal)
-            positive = diagonal > 0
-            weights[positive] = diagonal[positive] ** self.norm_coefficient
-            weights.setflags(write=False)
-            self._query_weights = weights
-        return self._query_weights
 
     @property
     def k1(self) -> float:
@@ -185,13 +168,12 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
 
     @norm_coefficient.setter
     def norm_coefficient(self, value: float) -> None:
-        """Validate the norm coefficient, update the config and reset the query weights.
+        """Validate the norm coefficient and update the config.
 
         :param value: The new norm coefficient.
         """
         _check_finite("norm_coefficient", value)
         self._norm_coefficient = value
-        self._query_weights = None
         self._update_config("norm_coefficient", value)
 
     @property
@@ -333,9 +315,10 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         :param sentences: The list of documents to encode. You can also pass a single document.
         :param max_length: The maximum length of the documents. Any tokens beyond this length will be truncated.
             If this is None, no truncation is done. If not passed, the model's `max_length` is used.
-        :return: The encoded documents as a CSR matrix. If a single document was passed, a 1-row matrix is returned.
+        :return: The encoded documents as a float32 CSR matrix. If a single document was passed, a 1-row matrix is
+            returned.
         """
-        return self._encode_sparse(sentences, batch_fn=self._encode_document_batch, max_length=max_length)
+        return self.encode_document(sentences, max_length=max_length)
 
     def encode_query(
         self, sentences: str | Sequence[str], *, max_length: int | None | _UnsetType = _UNSET
@@ -347,9 +330,14 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         :param sentences: The list of queries to encode. You can also pass a single query.
         :param max_length: The maximum length of the queries. Any tokens beyond this length will be truncated.
             If this is None, no truncation is done. If not passed, the model's `max_length` is used.
-        :return: The encoded queries as a CSR matrix. If a single query was passed, a 1-row matrix is returned.
+        :return: The encoded queries as a float32 CSR matrix. If a single query was passed, a 1-row matrix is returned.
         """
-        return self._encode_sparse(sentences, batch_fn=self._encode_query_batch, max_length=max_length)
+        if isinstance(max_length, _UnsetType):
+            max_length = self.max_length
+        arrays = self._get_rust_backend().encode_query(
+            sentences, max_length=max_length, norm_coefficient=self.norm_coefficient
+        )
+        return self._to_csr(arrays)
 
     def encode_document(
         self, sentences: str | Sequence[str], *, max_length: int | None | _UnsetType = _UNSET
@@ -359,82 +347,57 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         :param sentences: The list of documents to encode. You can also pass a single document.
         :param max_length: The maximum length of the documents. Any tokens beyond this length will be truncated.
             If this is None, no truncation is done. If not passed, the model's `max_length` is used.
-        :return: The encoded documents as a CSR matrix. If a single document was passed, a 1-row matrix is returned.
-        """
-        return self._encode_sparse(sentences, batch_fn=self._encode_document_batch, max_length=max_length)
-
-    def _encode_sparse(
-        self,
-        sentences: str | Sequence[str],
-        *,
-        batch_fn: Callable[[csr_matrix, np.ndarray], csr_matrix],
-        max_length: int | None | _UnsetType,
-    ) -> csr_matrix:
-        """Resolve defaults, tokenize, and encode the token ids with `batch_fn`.
-
-        :param sentences: The sentences to encode.
-        :param batch_fn: The function that encodes the bag of token counts and the token count of each sentence.
-        :param max_length: The maximum length of the sentences. If unset, the model's `max_length` is used.
-        :return: The encoded sentences as a CSR matrix. If a single sentence was passed, a 1-row matrix is returned.
+        :return: The encoded documents as a float32 CSR matrix. If a single document was passed, a 1-row matrix is
+            returned.
         """
         if isinstance(max_length, _UnsetType):
             max_length = self.max_length
-
-        was_single = isinstance(sentences, str)
-        sentence_list: list[str] = [sentences] if isinstance(sentences, str) else list(sentences)
-        if not sentence_list:
-            return csr_matrix((0, self.dim), dtype=self._dtype)
-
-        ids, offsets = self._tokenize_flat(sentence_list, max_length)
-        bag, lengths = self._bag(ids, offsets)
-        out = batch_fn(bag, lengths)
-        if was_single:
-            return out[0]
-        return out
-
-    def _bag(self, ids: np.ndarray, offsets: np.ndarray) -> tuple[csr_matrix, np.ndarray]:
-        """Turn flat token ids and their offsets into a bag of token counts, and the token count of each sentence."""
-        lengths = np.diff(offsets)
-        bag = csr_matrix(
-            (np.ones(len(ids), dtype=self._dtype), ids, offsets), shape=(len(lengths), _csr_shape(self.embedding)[0])
+        arrays = self._get_rust_backend().encode_document(
+            sentences,
+            max_length=max_length,
+            k1=self.k1,
+            length_exponent=self.length_exponent,
+            pool_exponent=_POOL_EXPONENT,
         )
-        bag.sum_duplicates()
-        return bag, lengths
+        return self._to_csr(arrays)
 
-    def saturate(self, weights: csr_matrix) -> csr_matrix:
-        """Saturate encoded weights as BM25 does with b = 0: w (k1 + 1) / (w + k1).
+    def _to_csr(self, arrays: tuple[np.ndarray, np.ndarray, np.ndarray]) -> csr_matrix:
+        """Turn the CSR arrays the Rust backend returns into a float32 CSR matrix.
 
-        :param weights: Encoded weights.
-        :return: The saturated weights.
+        :param arrays: The `(data, indices, indptr)` arrays, with a row per encoded sentence.
+        :return: The CSR matrix.
         """
-        out = weights.copy()
-        out.data = weights.data * (self.k1 + 1) / (weights.data + self.k1)
-        return out
+        data, indices, indptr = arrays
+        return csr_matrix((data, indices, indptr), shape=(len(indptr) - 1, self.dim))
 
-    def _encode_document_batch(self, bag: csr_matrix, lengths: np.ndarray) -> csr_matrix:
-        """Encode a batch of documents into sparse vectors.
+    def _get_rust_backend(self) -> model2vec_rs.SparseStaticModel:
+        """Get the Rust backend used for encoding, rebuilding it if the codes or tokenizer were assigned.
 
-        :param bag: The token counts of each document.
-        :param lengths: The token count of each document. Unused: a document's length is the sum of its tokens' own
-            code values.
-        :return: The encoded documents as a CSR matrix.
+        Building the backend replaces the arrays of `embedding` with read-only views of the backend's memory when
+        the codes are float32.
+
+        :return: The Rust backend.
         """
-        lengths = np.asarray(bag @ self._diagonal).ravel()
-        length_norm = np.maximum(lengths, 1).astype(self._dtype) ** -self.length_exponent
-        pooled = csr_matrix(bag @ self.embedding)
-        pooled.data = pooled.data**_POOL_EXPONENT * np.repeat(length_norm, np.diff(pooled.indptr))
-        return self.saturate(pooled)
+        cached = self._rust_backend
+        if cached is not None and cached[0] is self.embedding:
+            return cached[1]
+        backend = model2vec_rs.SparseStaticModel.from_arrays(
+            self.tokenizer.to_str(),
+            np.ascontiguousarray(self.embedding.indptr, dtype=np.int64),
+            np.ascontiguousarray(self.embedding.indices, dtype=np.int32),
+            np.ascontiguousarray(self.embedding.data, dtype=np.float32),
+        )
+        if self.embedding.dtype == np.float32:
+            self.embedding = csr_matrix(
+                (backend.data, backend.indices, self.embedding.indptr), shape=_csr_shape(self.embedding)
+            )
+        self._rust_backend = (self.embedding, backend)
+        return backend
 
-    def _encode_query_batch(self, bag: csr_matrix, lengths: np.ndarray) -> csr_matrix:
-        """Encode a batch of queries into sparse vectors.
-
-        :param bag: The token counts of each query.
-        :param lengths: The token count of each query. Unused.
-        :return: The encoded queries as a CSR matrix.
-        """
-        bag.data = np.sqrt(bag.data) * self.query_weights[bag.indices]
-        bag.eliminate_zeros()
-        return bag
+    @property
+    def rust_tokenizer(self) -> model2vec_rs.Tokenizer:
+        """The tokenizer of the Rust backend, which shares its state with the backend."""
+        return self._get_rust_backend().tokenizer
 
 
 def _check_finite(name: str, value: float) -> None:
