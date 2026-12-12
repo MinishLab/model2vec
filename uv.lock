@@ -1,5 +1,5 @@
 version = 1
-revision = 5
+revision = 3
 requires-python = ">=3.10"
 resolution-markers = [
     "python_full_version >= '3.14' and sys_platform == 'win32'",
@@ -19,7 +19,7 @@ resolution-markers = [
 
 [options]
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
-exclude-newer-span = "P3D"
+exclude-newer-span = "P1W"
 
 [options.exclude-newer-package]
 model2vec-rs = false
@@ -1324,7 +1324,7 @@ requires-dist = [
     { name = "huggingface-hub", specifier = ">=1.0.0" },
     { name = "ipython", marker = "extra == 'dev'" },
     { name = "jinja2" },
-    { name = "model2vec-rs", directory = "../model2vec-rs/python" },
+    { name = "model2vec-rs", specifier = ">=0.6.1,<0.7.0" },
     { name = "mteb", marker = "extra == 'integration'" },
     { name = "mypy", marker = "extra == 'dev'" },
     { name = "numpy" },
@@ -1355,18 +1355,23 @@ provides-extras = ["dev", "distill", "onnx", "train", "quantization", "sparse", 
 
 [[package]]
 name = "model2vec-rs"
-source = { directory = "../model2vec-rs/python" }
+version = "0.6.1"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy", version = "2.2.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
     { name = "numpy", version = "2.4.3", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "numpy" },
-    { name = "pytest", marker = "extra == 'dev'" },
+sdist = { url = "https://files.pythonhosted.org/packages/a1/da/148a9d3fea71bd8857d5c7fd51396423d285a60dde97147a88292b557c7c/model2vec_rs-0.6.1.tar.gz", hash = "sha256:e6de433251ecd8e47db186f382aa601f277a1afe8c703c27a6c6f58f8044d50c", size = 168681, upload-time = "2026-12-12T08:57:28.453Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b5/8a/86991eda9999ba742f62b5a2241874434b536869d69814293204f762f8e0/model2vec_rs-0.6.1-cp310-abi3-macosx_10_12_x86_64.whl", hash = "sha256:dbb454b8fd3aaf7e5496b6f817660bc7c60200ef14df8480c46a9bba7dcdbe4d", size = 3524309, upload-time = "2026-12-12T08:57:13.366Z" },
+    { url = "https://files.pythonhosted.org/packages/36/bd/2c2f857012fafcd7014e6ddf823d3e6196615d5455a788cc58e6884ff346/model2vec_rs-0.6.1-cp310-abi3-macosx_11_0_arm64.whl", hash = "sha256:1b4f022b6fcb4e56da4c5025ed314bfc29d130e54de27d1b7a7969944174b7a9", size = 3428319, upload-time = "2026-12-12T08:57:14.946Z" },
+    { url = "https://files.pythonhosted.org/packages/cc/d0/0584dfe71cf07edc8747870644b7f34b901d3948f357a7163cd0d32e02b0/model2vec_rs-0.6.1-cp310-abi3-manylinux_2_28_aarch64.whl", hash = "sha256:66cc92283f11d1338d1107267a29fc73404399d832cc6cbbfb3b1b975934e0d0", size = 3908598, upload-time = "2026-12-12T08:57:16.773Z" },
+    { url = "https://files.pythonhosted.org/packages/62/ec/36fca5495a93d3caf835795f00a5c6ab6ff49b99c46a5637d5f366e81e0f/model2vec_rs-0.6.1-cp310-abi3-manylinux_2_28_x86_64.whl", hash = "sha256:ff93a17a6cba06978f85ae2f65f042b0706c56e900c7532d20e3e5cacb653ece", size = 3836008, upload-time = "2026-12-12T08:57:18.663Z" },
+    { url = "https://files.pythonhosted.org/packages/b7/c0/319d4c5f448d7ddf2353d4658386fe60d74c4d83c4eeaaf75468ac82710d/model2vec_rs-0.6.1-cp310-abi3-musllinux_1_2_aarch64.whl", hash = "sha256:8ccc86d395332c14aa25910e32999bee559aeed4722ce560e1b0e7c48d852e69", size = 10352524, upload-time = "2026-12-12T08:57:20.554Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/31/624f95a94abd3711140083b48d6ad2be1ccd3d122360be10d34cd22f2c4b/model2vec_rs-0.6.1-cp310-abi3-musllinux_1_2_x86_64.whl", hash = "sha256:ac126d9bf793dea63258debc6c1cbadc6a23aa533ace984f12bb0606a1702385", size = 10673548, upload-time = "2026-12-12T08:57:22.955Z" },
+    { url = "https://files.pythonhosted.org/packages/b1/2d/7285e9dad2d9a23606bc8d79859e1df452e805762ee8bf9c4b3cdcade257/model2vec_rs-0.6.1-cp310-abi3-win_amd64.whl", hash = "sha256:12d17923a86794d2bba080ce8e7752bbcda8f5f3844a85f3f02886130468e271", size = 3230639, upload-time = "2026-12-12T08:57:25.295Z" },
+    { url = "https://files.pythonhosted.org/packages/7d/a5/b2cbe9be63cc0ba9e4b47eedb0ebe62aa1b6831b742f744aa04808cd3307/model2vec_rs-0.6.1-cp310-abi3-win_arm64.whl", hash = "sha256:0480c5e7864711f955049f14b536dda56e709326d6cb5d444aa679c70b15c81b", size = 3074864, upload-time = "2026-12-12T08:57:26.818Z" },
 ]
-provides-extras = ["dev"]
 
 [[package]]
 name = "mpmath"
