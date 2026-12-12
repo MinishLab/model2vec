@@ -30,7 +30,7 @@ dependencies = [
     "tqdm",
     "huggingface-hub>=1.0.0",
     "pyyaml",
-    "model2vec-rs>=0.6.0,<0.7.0",
+    "model2vec-rs>=0.6.1,<0.7.0",
 ]
 
 [build-system]

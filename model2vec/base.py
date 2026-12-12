@@ -25,8 +25,7 @@ ConfigT = TypeVar("ConfigT", bound=BaseStaticModelConfig)
 
 
 class BaseStaticModel(ABC, Generic[ConfigT]):
-    _RUST_CACHES: ClassVar[tuple[str, ...]] = ("_rust_tokenizer",)
-    _rust_tokenizer: model2vec_rs.Tokenizer | None
+    _RUST_CACHES: ClassVar[tuple[str, ...]]
 
     def __init__(
         self,
@@ -88,11 +87,9 @@ class BaseStaticModel(ABC, Generic[ConfigT]):
         return tokenizer
 
     @property
+    @abstractmethod
     def rust_tokenizer(self) -> model2vec_rs.Tokenizer:
-        """The Rust tokenizer used for encoding, built from `tokenizer` and rebuilt when it is assigned."""
-        if self._rust_tokenizer is None:
-            self._rust_tokenizer = model2vec_rs.Tokenizer.from_str(self.tokenizer.to_str())
-        return self._rust_tokenizer
+        """The Rust tokenizer used for encoding, rebuilt when `tokenizer` is assigned."""
 
     @property
     def median_token_length(self) -> int:

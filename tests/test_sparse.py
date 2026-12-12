@@ -12,7 +12,7 @@ from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
 
 from model2vec import StaticModel
-from model2vec.sparse import SparseStaticModel
+from model2vec.sparse import _POOL_EXPONENT, SparseStaticModel
 
 K1 = 1.2
 LENGTH_EXPONENT = 0.3
@@ -62,6 +62,11 @@ def _expected_query(token_ids: list[int]) -> np.ndarray:
     return np.sqrt(counts) * np.diag(_CODES) ** NORM_COEFFICIENT
 
 
+def _word_query_weights(model: SparseStaticModel) -> np.ndarray:
+    """Get the query weights of word1, word2 and word3 from their encodings as one-token queries."""
+    return model.encode_query(["word1", "word2", "word3"]).toarray()[[0, 1, 2], [1, 2, 3]]
+
+
 def test_initialization(
     mock_sparse_vectors: csr_matrix, mock_tokenizer: Tokenizer, mock_config: dict[str, Any]
 ) -> None:
@@ -80,13 +85,13 @@ def test_initialization(
     assert model.dim == 5
     assert len(model.tokens) == 5
     assert not isinstance(model, StaticModel)
-    assert np.allclose(model.query_weights, np.diag(_CODES) ** NORM_COEFFICIENT)
+    assert np.allclose(_word_query_weights(model), np.diag(_CODES)[1:4] ** NORM_COEFFICIENT)
     assert model.k1 == K1
     assert model.norm_coefficient == NORM_COEFFICIENT
     assert model.length_exponent == LENGTH_EXPONENT
     assert model.config == {
         **original_config,
-        "max_length": 512,
+        "max_length": None,
         "k1": K1,
         "norm_coefficient": NORM_COEFFICIENT,
         "length_exponent": LENGTH_EXPONENT,
@@ -159,9 +164,9 @@ def test_initialization_non_finite_codes_raises(mock_tokenizer: Tokenizer) -> No
 
 
 def test_set_embedding_validates_and_updates_query_weights(mock_sparse_model: SparseStaticModel) -> None:
-    """Test that assigning new codes validates them and recomputes the query weights."""
+    """Test that assigning new codes validates them and changes the query weights."""
     mock_sparse_model.embedding = csr_matrix(_CODES * 2)
-    assert np.allclose(mock_sparse_model.query_weights, np.diag(_CODES * 2) ** NORM_COEFFICIENT)
+    assert np.allclose(_word_query_weights(mock_sparse_model), np.diag(_CODES * 2)[1:4] ** NORM_COEFFICIENT)
     with pytest.raises(ValueError, match="non-negative"):
         mock_sparse_model.embedding = csr_matrix(-np.eye(5))
 
@@ -169,23 +174,25 @@ def test_set_embedding_validates_and_updates_query_weights(mock_sparse_model: Sp
 @pytest.mark.parametrize("norm_coefficient", [0.0, -0.5])
 def test_query_weights_zero_for_zero_codes(mock_tokenizer: Tokenizer, norm_coefficient: float) -> None:
     """Test that tokens without a code value of their own get query weight 0 for any norm coefficient."""
+    codes = _CODES.copy()
+    codes[2, 2] = 0.0
     model = SparseStaticModel(
-        vectors=_CODES,
+        vectors=codes,
         tokenizer=mock_tokenizer,
         norm_coefficient=norm_coefficient,
         k1=K1,
         length_exponent=LENGTH_EXPONENT,
     )
-    diagonal = np.diag(_CODES)
-    positive = diagonal > 0
-    assert np.allclose(model.query_weights[positive], diagonal[positive] ** norm_coefficient)
-    assert np.all(model.query_weights[~positive] == 0)
+    weights = _word_query_weights(model)
+    assert np.allclose(weights[[0, 2]], np.diag(codes)[[1, 3]] ** norm_coefficient)
+    assert weights[1] == 0
+    assert model.encode_query("word2").nnz == 0
 
 
-@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+@pytest.mark.parametrize("dtype", [np.float32, np.float64, np.int64])
 @pytest.mark.parametrize("method", ["encode", "encode_query", "encode_document"])
-def test_encode_keeps_dtype(mock_tokenizer: Tokenizer, dtype: type, method: str) -> None:
-    """Test that encoding keeps the dtype of the codes, also when encoding nothing."""
+def test_encode_returns_float32(mock_tokenizer: Tokenizer, dtype: type, method: str) -> None:
+    """Test that encoding returns float32 for any dtype of the codes, also when encoding nothing."""
     model = SparseStaticModel(
         vectors=_CODES.astype(dtype),
         tokenizer=mock_tokenizer,
@@ -194,8 +201,8 @@ def test_encode_keeps_dtype(mock_tokenizer: Tokenizer, dtype: type, method: str)
         length_exponent=LENGTH_EXPONENT,
     )
     encode = getattr(model, method)
-    assert encode(["word1 word2"]).dtype == dtype
-    assert encode([]).dtype == dtype
+    assert encode(["word1 word2"]).dtype == np.float32
+    assert encode([]).dtype == np.float32
 
 
 def test_integer_codes_give_float_query_weights(mock_tokenizer: Tokenizer) -> None:
@@ -207,7 +214,7 @@ def test_integer_codes_give_float_query_weights(mock_tokenizer: Tokenizer) -> No
         k1=K1,
         length_exponent=LENGTH_EXPONENT,
     )
-    assert np.allclose(model.query_weights, np.diag(_CODES * 2) ** NORM_COEFFICIENT)
+    assert np.allclose(_word_query_weights(model), np.diag(_CODES * 2)[1:4] ** NORM_COEFFICIENT)
 
 
 def test_conflicting_config_warns(
@@ -324,12 +331,11 @@ def test_non_finite_parameter_in_config_raises(mock_sparse_model: SparseStaticMo
 
 
 def test_codes_are_read_only(mock_sparse_model: SparseStaticModel) -> None:
-    """Test that the stored codes and query weights cannot be changed in place."""
+    """Test that the stored codes cannot be changed in place."""
     for array in (
         mock_sparse_model.embedding.data,
         mock_sparse_model.embedding.indices,
         mock_sparse_model.embedding.indptr,
-        mock_sparse_model.query_weights,
     ):
         with pytest.raises(ValueError, match="read-only"):
             array[0] = 1
@@ -394,7 +400,7 @@ def test_save_and_load_roundtrip(mock_sparse_model: SparseStaticModel, tmp_path:
     assert loaded.embedding.shape == mock_sparse_model.embedding.shape
     assert loaded.embedding.dtype == mock_sparse_model.embedding.dtype
     assert np.array_equal(loaded.embedding.toarray(), mock_sparse_model.embedding.toarray())
-    assert np.array_equal(loaded.query_weights, mock_sparse_model.query_weights)
+    assert np.array_equal(_word_query_weights(loaded), _word_query_weights(mock_sparse_model))
     assert loaded.k1 == mock_sparse_model.k1
     assert loaded.norm_coefficient == mock_sparse_model.norm_coefficient
     assert loaded.length_exponent == mock_sparse_model.length_exponent
@@ -490,7 +496,7 @@ def test_load_overrides(mock_sparse_model: SparseStaticModel, tmp_path: Path) ->
     )
     assert loaded.k1 == 2.0
     assert loaded.norm_coefficient == 0.5
-    assert np.allclose(loaded.query_weights, np.diag(_CODES) ** 0.5)
+    assert np.allclose(_word_query_weights(loaded), np.diag(_CODES)[1:4] ** 0.5)
     assert loaded.length_exponent == 0.1
     assert loaded.max_length is None
 
@@ -535,11 +541,12 @@ def _reference_encoding(
 ) -> np.ndarray:
     """Encode densely from the token ids of the `tokenizers` tokenizer."""
     vocab_size = model.embedding.shape[0]
+    query_weights = model.embedding.diagonal() ** model.norm_coefficient
     rows = []
     for ids in _reference_tokenize(model, sentences, max_length):
         counts = np.bincount(np.asarray(ids, dtype=np.int64), minlength=vocab_size).astype(np.float64)
         if query:
-            rows.append(np.sqrt(counts) * model.query_weights)
+            rows.append(np.sqrt(counts) * query_weights)
         else:
             summed = np.asarray(model.embedding.T @ counts).ravel()
             length = model.embedding.diagonal() @ counts
@@ -586,10 +593,89 @@ def test_assigning_tokenizer_updates_encoding(mock_sparse_model: SparseStaticMod
     assert np.allclose(model.encode_query(["word1"]).toarray(), mock_sparse_model.encode_query(["word3"]).toarray())
 
 
-def test_pickle_drops_rust_tokenizer(mock_sparse_model: SparseStaticModel) -> None:
-    """Test that the Rust tokenizer is not pickled and is rebuilt after unpickling."""
+def test_pickle_drops_rust_backend(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that the Rust backend is not pickled and is rebuilt after unpickling."""
     mock_sparse_model.encode_query(["word1"])
-    assert mock_sparse_model._rust_tokenizer is not None
+    assert mock_sparse_model._rust_backend is not None
     clone = pickle.loads(pickle.dumps(mock_sparse_model))
-    assert clone._rust_tokenizer is None
+    assert clone._rust_backend is None
     assert np.allclose(clone.encode_query(["word1"]).toarray(), mock_sparse_model.encode_query(["word1"]).toarray())
+
+
+def test_unpickling_old_state_drops_removed_caches(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that unpickling a state with the caches of older versions drops them."""
+    state = mock_sparse_model.__getstate__()
+    state.update(_rust_tokenizer=None, _diagonal=np.ones(5), _query_weights=None)
+    model = SparseStaticModel.__new__(SparseStaticModel)
+    model.__setstate__(state)
+    for name in ("_rust_tokenizer", "_diagonal", "_query_weights"):
+        assert not hasattr(model, name)
+    assert np.allclose(model.encode_query(["word1"]).toarray(), mock_sparse_model.encode_query(["word1"]).toarray())
+
+
+def test_rust_backend_rebuilds(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that the Rust backend is reused, and rebuilt when the codes or the tokenizer are assigned."""
+    model = copy.deepcopy(mock_sparse_model)
+    backend = model._get_rust_backend()
+    assert model._get_rust_backend() is backend
+    model.embedding = model.embedding * 2
+    assert model._get_rust_backend() is not backend
+    backend = model._get_rust_backend()
+    model.tokenizer = model.tokenizer
+    assert model._get_rust_backend() is not backend
+
+
+@pytest.mark.parametrize("dtype", [np.float32, np.float64])
+def test_encode_shares_codes_with_rust_backend(mock_tokenizer: Tokenizer, dtype: type) -> None:
+    """Test that encoding swaps the codes for views of the Rust backend's memory when they are float32."""
+    original = csr_matrix(_CODES.astype(dtype))
+    model = SparseStaticModel(
+        vectors=original,
+        tokenizer=mock_tokenizer,
+        norm_coefficient=NORM_COEFFICIENT,
+        k1=K1,
+        length_exponent=LENGTH_EXPONENT,
+    )
+    expected = model.encode_document(["word1 word2"]).toarray()
+    backend = model._get_rust_backend()
+
+    shared = dtype == np.float32
+    assert np.shares_memory(model.embedding.data, backend.data) == shared
+    assert np.shares_memory(model.embedding.indices, backend.indices) == shared
+    assert np.shares_memory(model.embedding.data, original.data) != shared
+    assert model.embedding.dtype == dtype
+    np.testing.assert_array_equal(model.embedding.toarray(), original.toarray())
+    assert model._get_rust_backend() is backend
+    np.testing.assert_array_equal(model.encode_document(["word1 word2"]).toarray(), expected)
+    with pytest.raises(ValueError, match="read-only"):
+        model.embedding.data[0] = 0
+
+    model.tokenizer = model.tokenizer
+    rebuilt = model._get_rust_backend()
+    assert rebuilt is not backend
+    assert np.shares_memory(rebuilt.data, backend.data) == shared
+    assert np.shares_memory(rebuilt.indices, backend.indices) == shared
+
+
+def test_encode_matches_scipy(mock_sparse_model: SparseStaticModel) -> None:
+    """Test that the Rust backend encodes as the formula does with scipy."""
+    model = mock_sparse_model
+    sentences = ["word1 word2 word1", "word3", "", "word2 word2 word2 word4"]
+    ids, offsets = model.rust_tokenizer.tokenize(sentences, max_length=model.max_length)
+    bag = csr_matrix((np.ones(len(ids), dtype=np.float32), ids, offsets), shape=(len(sentences), model.dim))
+    bag.sum_duplicates()
+
+    diagonal = model.embedding.diagonal()
+    lengths = np.asarray(bag @ diagonal).ravel()
+    norm = np.maximum(lengths, 1) ** -model.length_exponent
+    pooled = csr_matrix(bag @ model.embedding).toarray() ** _POOL_EXPONENT * norm[:, None]
+    documents = pooled * (model.k1 + 1) / (pooled + model.k1)
+    query_weights = np.where(diagonal > 0, diagonal, 1) ** model.norm_coefficient * (diagonal > 0)
+    queries = np.sqrt(bag.toarray()) * query_weights
+
+    encoded_documents = model.encode_document(sentences)
+    encoded_queries = model.encode_query(sentences)
+    assert encoded_documents.has_canonical_format
+    assert encoded_queries.has_canonical_format
+    assert np.allclose(encoded_documents.toarray(), documents, rtol=1e-6)
+    assert np.allclose(encoded_queries.toarray(), queries, rtol=1e-6)
