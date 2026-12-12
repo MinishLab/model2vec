@@ -170,7 +170,7 @@ def test_unknown_task_raises(encoder: SparseEncoder) -> None:
 
 def test_max_seq_length(encoder: SparseEncoder, sparse_model: SparseStaticModel) -> None:
     """Test that max_seq_length reads and sets the sparse model's max_length."""
-    assert encoder.max_seq_length == 512
+    assert encoder.max_seq_length is None
     assert encoder.get_embedding_dimension() == sparse_model.dim
     encoder.max_seq_length = 1
     assert sparse_model.max_length == 1
