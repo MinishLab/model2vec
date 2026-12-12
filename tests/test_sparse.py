@@ -12,7 +12,8 @@ from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
 
 from model2vec import StaticModel
-from model2vec.sparse import _POOL_EXPONENT, SparseStaticModel
+from model2vec.sparse import SparseStaticModel
+from model2vec.sparse.model import _POOL_EXPONENT
 
 K1 = 1.2
 LENGTH_EXPONENT = 0.3
@@ -679,3 +680,46 @@ def test_encode_matches_scipy(mock_sparse_model: SparseStaticModel) -> None:
     assert encoded_queries.has_canonical_format
     assert np.allclose(encoded_documents.toarray(), documents, rtol=1e-6)
     assert np.allclose(encoded_queries.toarray(), queries, rtol=1e-6)
+
+
+@pytest.mark.parametrize("n_neighbours", [1, 2, 10])
+def test_from_static_model(mock_tokenizer: Tokenizer, n_neighbours: int) -> None:
+    """Test that each token's code holds itself and its nearest neighbours, weighted by norm."""
+    vectors = np.array([[1.0, 0.0], [2.0, 0.2], [0.0, 1.0], [0.3, 3.0], [1.0, 1.2]], dtype=np.float32)
+    static = StaticModel(vectors=vectors, tokenizer=mock_tokenizer, base_model_name="base", language=["en"])
+    min_similarity, neighbour_weight = 0.4, 0.5
+    model = SparseStaticModel.from_static_model(
+        static,
+        n_neighbours=n_neighbours,
+        neighbour_weight=neighbour_weight,
+        min_similarity=min_similarity,
+        k1=K1,
+        norm_coefficient=NORM_COEFFICIENT,
+        length_exponent=LENGTH_EXPONENT,
+        max_length=7,
+    )
+
+    norms = np.linalg.norm(vectors, axis=1)
+    unit = vectors / norms[:, None]
+    cosine = unit @ unit.T
+    expected = np.zeros_like(cosine)
+    for token in range(len(vectors)):
+        others = [other for other in np.argsort(-cosine[token]) if other != token][:n_neighbours]
+        expected[token, token] = 1.0
+        expected[token, others] = (
+            np.maximum(cosine[token, others] - min_similarity, 0) / (1 - min_similarity) * neighbour_weight
+        )
+    expected *= (norms / np.median(norms))[:, None]
+
+    assert np.allclose(model.embedding.toarray(), expected, atol=1e-6)
+    assert model.config.get("codebook") == {
+        "n_neighbours": n_neighbours,
+        "neighbour_weight": neighbour_weight,
+        "min_similarity": min_similarity,
+        "norm_scale": pytest.approx(float(np.median(norms))),
+    }
+    assert (model.k1, model.norm_coefficient, model.length_exponent) == (K1, NORM_COEFFICIENT, LENGTH_EXPONENT)
+    assert model.max_length == 7
+    assert model.base_model_name == "base"
+    assert model.language == ["en"]
+    assert model.tokenizer.to_str() == static.tokenizer.to_str()

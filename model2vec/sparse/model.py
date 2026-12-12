@@ -21,19 +21,20 @@ from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
 
 from model2vec.base import BaseStaticModel, PathLike
-from model2vec.model import _read_only
+from model2vec.model import StaticModel, _read_only
 from model2vec.persistence.persistence import (
     SPARSE_DATA_KEY,
     SPARSE_INDICES_KEY,
     SPARSE_INDPTR_KEY,
     SPARSE_SHAPE_KEY,
 )
+from model2vec.sparse.codebook import neighbour_codes
 from model2vec.types import _UNSET, SparseStaticModelConfig, _UnsetType
 from model2vec.utils import SafeOpenProtocol
 
 logger = getLogger(__name__)
 
-_SENTENCE_TRANSFORMERS_MODULE_FILE = Path(__file__).parent / "sentence-transformers" / "sparse_encoder.py"
+_SENTENCE_TRANSFORMERS_MODULE_FILE = Path(__file__).parent.parent / "sentence-transformers" / "sparse_encoder.py"
 _SENTENCE_TRANSFORMERS_MODULE_TYPE = f"{_SENTENCE_TRANSFORMERS_MODULE_FILE.stem}.SparseStaticEmbedding"
 _SENTENCE_TRANSFORMERS_MODULES = [{"idx": 0, "name": "0", "path": "", "type": _SENTENCE_TRANSFORMERS_MODULE_TYPE}]
 _SENTENCE_TRANSFORMERS_CONFIG = {"model_type": "SparseEncoder", "similarity_fn_name": "dot"}
@@ -302,6 +303,56 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
             base_model_name=metadata.get("base_model"),
             language=metadata.get("language"),
             max_length=config.get("max_length") if isinstance(max_length, _UnsetType) else max_length,
+            k1=k1,
+            norm_coefficient=norm_coefficient,
+            length_exponent=length_exponent,
+        )
+
+    @classmethod
+    def from_static_model(
+        cls,
+        model: StaticModel,
+        n_neighbours: int = 15,
+        neighbour_weight: float = 1.0,
+        min_similarity: float = 0.4,
+        k1: float = 0.2,
+        norm_coefficient: float = 2.0,
+        length_exponent: float = 0.4,
+        max_length: int | None = 2048,
+    ) -> SparseStaticModel:
+        """Build a SparseStaticModel whose latents are the tokens of a static model.
+
+        Each token activates itself and its nearest neighbour tokens by cosine similarity, each valued by its
+        rescaled similarity to the token times the token's norm. Norms are divided by the median norm of the
+        vocabulary.
+
+        :param model: The static model.
+        :param n_neighbours: The most neighbours per token.
+        :param neighbour_weight: The factor the rescaled similarity of every neighbour is multiplied by.
+        :param min_similarity: The cosine similarity below which a neighbour gets weight 0. Similarities above it are
+            rescaled to run from 0 at the threshold to 1.
+        :param k1: The BM25 term frequency saturation of the document weights.
+        :param norm_coefficient: The power of its own code value that weights a query token.
+        :param length_exponent: The power of the length each document is divided by.
+        :param max_length: The default maximum sequence length (in tokens) for `encode`, or None to not truncate.
+        :return: A SparseStaticModel.
+        """
+        codes, norm_scale = neighbour_codes(model.embedding, n_neighbours, neighbour_weight, min_similarity)
+        config: SparseStaticModelConfig = {
+            "codebook": {
+                "n_neighbours": n_neighbours,
+                "neighbour_weight": neighbour_weight,
+                "min_similarity": min_similarity,
+                "norm_scale": norm_scale,
+            }
+        }
+        return cls(
+            vectors=codes,
+            tokenizer=model.tokenizer,
+            config=config,
+            base_model_name=model.base_model_name,
+            language=model.language,
+            max_length=max_length,
             k1=k1,
             norm_coefficient=norm_coefficient,
             length_exponent=length_exponent,

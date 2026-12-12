@@ -69,6 +69,8 @@ queries = model.encode_query(["Is it safe to go alone?"])
 scores = queries @ documents.T
 ```
 
+You can also build a sparse model from any dense static model with `SparseStaticModel.from_static_model`, see our [sparse docs](docs/sparse.md).
+
 ### Training a classifier
 
 You can fine-tune a pre-trained model for classification, similarity, regression or pair similarity (for example query-document retrieval). Install the `train` extra with:
@@ -113,7 +115,7 @@ Trained models run without `torch`. You can also distill your own static model f
 
 Our official documentation can be found [here](https://minish.ai/packages/model2vec/introduction). This includes in-depth documentation on [inference](https://minish.ai/packages/model2vec/inference), [training](https://minish.ai/packages/model2vec/training), [distillation](https://minish.ai/packages/model2vec/distillation) and [integrations](https://minish.ai/packages/model2vec/integrations).
 
-For details on the Rust backend and which dtypes to use, see [internals](docs/internals.md).
+For creating your own sparse models, see [sparse models](docs/sparse.md). For details on the Rust backend and which dtypes to use, see [internals](docs/internals.md).
 
 
 ## Model List

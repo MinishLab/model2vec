@@ -9,7 +9,8 @@ import torch
 from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
 
-from model2vec.sparse import _SENTENCE_TRANSFORMERS_MODULE_FILE, SparseStaticModel
+from model2vec.sparse import SparseStaticModel
+from model2vec.sparse.model import _SENTENCE_TRANSFORMERS_MODULE_FILE
 
 pytest.importorskip("sentence_transformers")
 
