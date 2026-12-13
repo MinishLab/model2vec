@@ -12,7 +12,8 @@ from scipy.sparse import csr_matrix
 from tokenizers import Tokenizer
 
 from model2vec import StaticModel
-from model2vec.sparse import _POOL_EXPONENT, SparseStaticModel
+from model2vec.sparse import SparseStaticModel
+from model2vec.sparse.model import _POOL_EXPONENT
 
 K1 = 1.2
 LENGTH_EXPONENT = 0.3
@@ -679,3 +680,87 @@ def test_encode_matches_scipy(mock_sparse_model: SparseStaticModel) -> None:
     assert encoded_queries.has_canonical_format
     assert np.allclose(encoded_documents.toarray(), documents, rtol=1e-6)
     assert np.allclose(encoded_queries.toarray(), queries, rtol=1e-6)
+
+
+@pytest.mark.parametrize("n_neighbours", [1, 2, 10])
+def test_from_static_model(mock_tokenizer: Tokenizer, n_neighbours: int) -> None:
+    """Test that each token's code holds itself and its nearest neighbours, weighted by norm."""
+    vectors = np.array([[1.0, 0.0], [2.0, 0.2], [0.0, 1.0], [0.3, 3.0], [1.0, 1.2]], dtype=np.float32)
+    static = StaticModel(vectors=vectors, tokenizer=mock_tokenizer, base_model_name="base", language=["en"])
+    min_similarity, neighbour_weight = 0.4, 0.5
+    model = SparseStaticModel.from_static_model(
+        static,
+        n_neighbours=n_neighbours,
+        neighbour_weight=neighbour_weight,
+        min_similarity=min_similarity,
+        k1=K1,
+        norm_coefficient=NORM_COEFFICIENT,
+        length_exponent=LENGTH_EXPONENT,
+        max_length=7,
+    )
+
+    norms = np.linalg.norm(vectors, axis=1)
+    unit = vectors / norms[:, None]
+    cosine = unit @ unit.T
+    expected = np.zeros_like(cosine)
+    for token in range(len(vectors)):
+        others = [other for other in np.argsort(-cosine[token]) if other != token][:n_neighbours]
+        expected[token, token] = 1.0
+        expected[token, others] = (
+            np.maximum(cosine[token, others] - min_similarity, 0) / (1 - min_similarity) * neighbour_weight
+        )
+    expected *= (norms / np.median(norms))[:, None]
+
+    assert np.allclose(model.embedding.toarray(), expected, atol=1e-6)
+    assert model.config.get("codebook") == {
+        "n_neighbours": n_neighbours,
+        "neighbour_weight": neighbour_weight,
+        "min_similarity": min_similarity,
+        "norm_scale": pytest.approx(float(np.median(norms))),
+    }
+    assert (model.k1, model.norm_coefficient, model.length_exponent) == (K1, NORM_COEFFICIENT, LENGTH_EXPONENT)
+    assert model.max_length == 7
+    assert model.base_model_name == "base"
+    assert model.language == ["en"]
+    assert model.tokenizer.to_str() == static.tokenizer.to_str()
+
+
+def test_from_static_model_without_neighbours(mock_tokenizer: Tokenizer) -> None:
+    """Test that a minimum similarity of 1 gives each token only itself."""
+    vectors = np.array([[1.0, 0.0], [2.0, 0.0], [0.0, 1.0], [0.3, 3.0], [1.0, 1.2]], dtype=np.float32)
+    static = StaticModel(vectors=vectors, tokenizer=mock_tokenizer)
+    model = SparseStaticModel.from_static_model(
+        static,
+        min_similarity=1.0,
+        k1=K1,
+        norm_coefficient=NORM_COEFFICIENT,
+        length_exponent=LENGTH_EXPONENT,
+    )
+
+    norms = np.linalg.norm(vectors, axis=1)
+    assert np.allclose(model.embedding.toarray(), np.diag(norms / np.median(norms)))
+
+
+def test_from_static_model_min_similarity_above_one_raises(mock_tokenizer: Tokenizer) -> None:
+    """Test that a minimum similarity above 1 raises."""
+    static = StaticModel(vectors=np.eye(5, dtype=np.float32), tokenizer=mock_tokenizer)
+    with pytest.raises(ValueError, match="min_similarity must be at most 1"):
+        SparseStaticModel.from_static_model(
+            static, min_similarity=1.5, k1=K1, norm_coefficient=NORM_COEFFICIENT, length_exponent=LENGTH_EXPONENT
+        )
+
+
+def test_from_static_model_applies_token_mapping_and_weights(mock_tokenizer: Tokenizer) -> None:
+    """Test that the codes are built from per-token vectors with the token mapping and weights applied."""
+    clusters = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.2]], dtype=np.float32)
+    token_mapping = np.array([0, 0, 1, 2, 1])
+    weights = np.array([1.0, 2.0, 0.5, 3.0, 1.5], dtype=np.float32)
+    mapped = StaticModel(vectors=clusters, tokenizer=mock_tokenizer, token_mapping=token_mapping, weights=weights)
+    plain = StaticModel(vectors=clusters[token_mapping] * weights[:, None], tokenizer=mock_tokenizer)
+    kwargs: dict[str, Any] = {"k1": K1, "norm_coefficient": NORM_COEFFICIENT, "length_exponent": LENGTH_EXPONENT}
+
+    from_mapped = SparseStaticModel.from_static_model(mapped, **kwargs)
+    from_plain = SparseStaticModel.from_static_model(plain, **kwargs)
+
+    assert from_mapped.embedding.shape == (len(mock_tokenizer.get_vocab()),) * 2
+    assert np.allclose(from_mapped.embedding.toarray(), from_plain.embedding.toarray())

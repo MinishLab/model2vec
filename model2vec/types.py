@@ -33,9 +33,19 @@ class StaticModelConfig(BaseStaticModelConfig, total=False):
     normalize: bool
 
 
+class CodebookConfig(TypedDict):
+    """The settings a sparse model's codes were built from a static model with."""
+
+    n_neighbours: int
+    neighbour_weight: float
+    min_similarity: float
+    norm_scale: float
+
+
 class SparseStaticModelConfig(BaseStaticModelConfig, total=False):
     """The metadata config stored alongside a sparse model2vec model."""
 
     k1: float
     norm_coefficient: float
     length_exponent: float
+    codebook: CodebookConfig
