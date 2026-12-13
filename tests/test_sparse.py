@@ -723,3 +723,19 @@ def test_from_static_model(mock_tokenizer: Tokenizer, n_neighbours: int) -> None
     assert model.base_model_name == "base"
     assert model.language == ["en"]
     assert model.tokenizer.to_str() == static.tokenizer.to_str()
+
+
+def test_from_static_model_applies_token_mapping_and_weights(mock_tokenizer: Tokenizer) -> None:
+    """Test that the codes are built from per-token vectors with the token mapping and weights applied."""
+    clusters = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.2]], dtype=np.float32)
+    token_mapping = np.array([0, 0, 1, 2, 1])
+    weights = np.array([1.0, 2.0, 0.5, 3.0, 1.5], dtype=np.float32)
+    mapped = StaticModel(vectors=clusters, tokenizer=mock_tokenizer, token_mapping=token_mapping, weights=weights)
+    plain = StaticModel(vectors=clusters[token_mapping] * weights[:, None], tokenizer=mock_tokenizer)
+    kwargs: dict[str, Any] = {"k1": K1, "norm_coefficient": NORM_COEFFICIENT, "length_exponent": LENGTH_EXPONENT}
+
+    from_mapped = SparseStaticModel.from_static_model(mapped, **kwargs)
+    from_plain = SparseStaticModel.from_static_model(plain, **kwargs)
+
+    assert from_mapped.embedding.shape == (len(mock_tokenizer.get_vocab()),) * 2
+    assert np.allclose(from_mapped.embedding.toarray(), from_plain.embedding.toarray())

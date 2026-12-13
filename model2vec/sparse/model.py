@@ -324,7 +324,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
 
         Each token activates itself and its nearest neighbour tokens by cosine similarity, each valued by its
         rescaled similarity to the token times the token's norm. Norms are divided by the median norm of the
-        vocabulary.
+        vocabulary. Token vectors are taken after the model's token mapping and weights are applied.
 
         :param model: The static model.
         :param n_neighbours: The most neighbours per token.
@@ -337,7 +337,8 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         :param max_length: The default maximum sequence length (in tokens) for `encode`, or None to not truncate.
         :return: A SparseStaticModel.
         """
-        codes, norm_scale = neighbour_codes(model.embedding, n_neighbours, neighbour_weight, min_similarity)
+        token_vectors = model._encode_helper(np.arange(len(model.tokens)))
+        codes, norm_scale = neighbour_codes(token_vectors, n_neighbours, neighbour_weight, min_similarity)
         config: SparseStaticModelConfig = {
             "codebook": {
                 "n_neighbours": n_neighbours,
