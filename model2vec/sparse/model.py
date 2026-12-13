@@ -330,7 +330,7 @@ class SparseStaticModel(BaseStaticModel[SparseStaticModelConfig]):
         :param n_neighbours: The most neighbours per token.
         :param neighbour_weight: The factor the rescaled similarity of every neighbour is multiplied by.
         :param min_similarity: The cosine similarity below which a neighbour gets weight 0. Similarities above it are
-            rescaled to run from 0 at the threshold to 1.
+            rescaled to run from 0 at the threshold to 1. If it is 1, each token only activates itself.
         :param k1: The BM25 term frequency saturation of the document weights.
         :param norm_coefficient: The power of its own code value that weights a query token.
         :param length_exponent: The power of the length each document is divided by.

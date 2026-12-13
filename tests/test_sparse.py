@@ -725,6 +725,31 @@ def test_from_static_model(mock_tokenizer: Tokenizer, n_neighbours: int) -> None
     assert model.tokenizer.to_str() == static.tokenizer.to_str()
 
 
+def test_from_static_model_without_neighbours(mock_tokenizer: Tokenizer) -> None:
+    """Test that a minimum similarity of 1 gives each token only itself."""
+    vectors = np.array([[1.0, 0.0], [2.0, 0.0], [0.0, 1.0], [0.3, 3.0], [1.0, 1.2]], dtype=np.float32)
+    static = StaticModel(vectors=vectors, tokenizer=mock_tokenizer)
+    model = SparseStaticModel.from_static_model(
+        static,
+        min_similarity=1.0,
+        k1=K1,
+        norm_coefficient=NORM_COEFFICIENT,
+        length_exponent=LENGTH_EXPONENT,
+    )
+
+    norms = np.linalg.norm(vectors, axis=1)
+    assert np.allclose(model.embedding.toarray(), np.diag(norms / np.median(norms)))
+
+
+def test_from_static_model_min_similarity_above_one_raises(mock_tokenizer: Tokenizer) -> None:
+    """Test that a minimum similarity above 1 raises."""
+    static = StaticModel(vectors=np.eye(5, dtype=np.float32), tokenizer=mock_tokenizer)
+    with pytest.raises(ValueError, match="min_similarity must be at most 1"):
+        SparseStaticModel.from_static_model(
+            static, min_similarity=1.5, k1=K1, norm_coefficient=NORM_COEFFICIENT, length_exponent=LENGTH_EXPONENT
+        )
+
+
 def test_from_static_model_applies_token_mapping_and_weights(mock_tokenizer: Tokenizer) -> None:
     """Test that the codes are built from per-token vectors with the token mapping and weights applied."""
     clusters = np.array([[1.0, 0.0], [0.0, 1.0], [1.0, 1.2]], dtype=np.float32)

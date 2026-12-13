@@ -19,12 +19,18 @@ def neighbour_codebook(
     :param embeddings: The token embeddings.
     :param n_neighbours: The most neighbours per token, capped at the vocabulary size minus one.
     :param neighbour_weight: The factor the rescaled similarity of every neighbour is multiplied by.
-    :param min_similarity: The cosine similarity below which a neighbour gets weight 0.
+    :param min_similarity: The cosine similarity below which a neighbour gets weight 0. If it is 1, tokens get no
+        neighbours.
     :param chunk_size: The number of tokens compared with the vocabulary at once.
     :return: The token itself followed by its neighbours, and their similarities: 1 for the token itself, and
         max(0, cosine - min_similarity) / (1 - min_similarity) times the neighbour weight for each neighbour.
+    :raises ValueError: If min_similarity is greater than 1.
     """
+    if min_similarity > 1.0:
+        raise ValueError(f"min_similarity must be at most 1, but got {min_similarity}.")
     unit = _normalize(np.asarray(embeddings, dtype=np.float32))
+    if min_similarity == 1.0:
+        n_neighbours = 0
     width = min(n_neighbours, len(unit) - 1) + 1
     latents = np.empty((len(unit), width), dtype=np.int64)
     similarities = np.empty((len(unit), width), dtype=np.float32)
