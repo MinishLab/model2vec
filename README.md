@@ -1,6 +1,9 @@
 
 <h2 align="center">
-  <img width="35%" alt="Model2Vec logo" src="assets/images/model2vec_logo.png"><br/>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MinishLab/model2vec/main/assets/images/model2vec_logo_dark.png">
+    <img width="45%" alt="Model2Vec logo" src="https://raw.githubusercontent.com/MinishLab/model2vec/main/assets/images/model2vec_logo_light.png">
+  </picture><br/>
   Fast State-of-the-Art Static Embeddings
 </h2>
 
