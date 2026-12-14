@@ -68,6 +68,8 @@ def evaluate_single_or_multi_label(
     :return: A classification report, as a dictionary.
     """
     y = [label.tolist() if hasattr(label, "tolist") else label for label in y]
+    if len(predictions) != len(y):
+        raise ValueError("Number of predictions and targets must match")
     if _is_multi_label_shaped(y):
         y = cast(list[list[str]] | list[list[int]], y)
         predictions = cast(np.ndarray, predictions)
