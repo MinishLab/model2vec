@@ -764,3 +764,20 @@ def test_from_static_model_applies_token_mapping_and_weights(mock_tokenizer: Tok
 
     assert from_mapped.embedding.shape == (len(mock_tokenizer.get_vocab()),) * 2
     assert np.allclose(from_mapped.embedding.toarray(), from_plain.embedding.toarray())
+
+
+def test_from_static_model_save_and_load_roundtrip(mock_tokenizer: Tokenizer, tmp_path: Path) -> None:
+    """Test that a model built from a static model keeps its codes, codebook config and encodings when saved."""
+    vectors = np.array([[1.0, 0.0], [2.0, 0.2], [0.0, 1.0], [0.3, 3.0], [1.0, 1.2]], dtype=np.float32)
+    static = StaticModel(vectors=vectors, tokenizer=mock_tokenizer)
+    model = SparseStaticModel.from_static_model(
+        static, n_neighbours=2, k1=K1, norm_coefficient=NORM_COEFFICIENT, length_exponent=LENGTH_EXPONENT
+    )
+    model.save_pretrained(tmp_path)
+    loaded = SparseStaticModel.from_pretrained(tmp_path)
+
+    sentences = ["word1 word2", "word3 word1 word1"]
+    assert np.array_equal(loaded.embedding.toarray(), model.embedding.toarray())
+    assert loaded.config.get("codebook") == model.config.get("codebook")
+    assert np.array_equal(loaded.encode_document(sentences).toarray(), model.encode_document(sentences).toarray())
+    assert np.array_equal(loaded.encode_query(sentences).toarray(), model.encode_query(sentences).toarray())
