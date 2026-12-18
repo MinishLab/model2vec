@@ -68,7 +68,9 @@ jobs:
         run: make install-base
 
       - name: Run linters
-        run: make lint
+        run: |
+          make lint
+          uv run ruff format --check model2vec/ tests/
 
   test:
     name: Run tests with pytest
