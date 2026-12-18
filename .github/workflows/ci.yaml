@@ -53,6 +53,23 @@ jobs:
 
           echo "code=$code" >> "$GITHUB_OUTPUT"
 
+  lint:
+    name: Lint
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+
+      - name: Install dependencies
+        run: make install-base
+
+      - name: Run linters
+        run: make lint
+
   test:
     name: Run tests with pytest
     needs: changes
@@ -108,7 +125,7 @@ jobs:
 
   tests-passed:
     name: Tests passed
-    needs: [changes, test]
+    needs: [changes, lint, test]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -116,10 +133,14 @@ jobs:
         shell: bash
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
+          LINT_RESULT: ${{ needs.lint.result }}
           TEST_RESULT: ${{ needs.test.result }}
         run: |
-          echo "changes: $CHANGES_RESULT, test: $TEST_RESULT"
+          echo "changes: $CHANGES_RESULT, lint: $LINT_RESULT, test: $TEST_RESULT"
           if [[ "$CHANGES_RESULT" != "success" ]]; then
+            exit 1
+          fi
+          if [[ "$LINT_RESULT" != "success" && "$LINT_RESULT" != "skipped" ]]; then
             exit 1
           fi
           if [[ "$TEST_RESULT" != "success" && "$TEST_RESULT" != "skipped" ]]; then

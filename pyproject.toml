@@ -55,6 +55,7 @@ dev = [
     "ipython",
     "mypy",
     "pre-commit",
+    "pydoclint",
     "pytest",
     "pytest-cov",
     "ruff",
