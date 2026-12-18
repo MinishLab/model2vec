@@ -1,10 +1,14 @@
 [project]
 name = "model2vec"
 description = "Fast State-of-the-Art Static Embeddings"
-readme = { file = "README.md", content-type = "text/markdown" }
-license = { file = "LICENSE" }
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
-authors = [{ name = "Stéphan Tulkens", email = "stephantul@gmail.com"}, {name = "Thomas van Dongen", email = "thomasvdongen@proton.me"}]
+authors = [
+    { name = "Stéphan Tulkens", email = "stephantul@gmail.com" },
+    { name = "Thomas van Dongen", email = "thomasvdongen@proton.me" },
+]
 dynamic = ["version"]
 
 classifiers = [
@@ -13,12 +17,12 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
     "Topic :: Software Development :: Libraries",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3 :: Only",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Natural Language :: English",
 ]
 
@@ -33,34 +37,7 @@ dependencies = [
     "model2vec-rs>=0.6.1,<0.7.0",
 ]
 
-[build-system]
-requires = ["setuptools>=64", "setuptools_scm>=8"]
-build-backend = "setuptools.build_meta"
-
-[tool.setuptools]
-packages = ["model2vec"]
-include-package-data = true
-license-files = []
-
-[tool.setuptools.package-data]
-model2vec = [
-    "assets/modelcards/model_card_template.md",
-    "assets/modelcards/classifier_template.md",
-    "sentence-transformers/sparse_encoder.py",
-    "py.typed"
-]
-
 [project.optional-dependencies]
-dev = [
-    "ipython",
-    "mypy",
-    "pre-commit",
-    "pydoclint",
-    "pytest",
-    "pytest-cov",
-    "ruff",
-    "setuptools",]
-
 distill = ["torch", "transformers<5.4.0", "skeletoken>=0.6.0,<0.7.0"]
 onnx = ["onnx", "torch", "onnxruntime", "onnxscript", "skeletoken>=0.6.0,<0.7.0"]
 train = ["torch", "datasets>=4.0.0"]
@@ -74,10 +51,37 @@ tests = ["scikit-learn", "skops"]
 "Bug Reports" = "https://github.com/MinishLab/model2vec/issues"
 "Source" = "https://github.com/MinishLab/model2vec"
 
+[dependency-groups]
+dev = [
+    "ipython",
+    "mypy",
+    "pre-commit",
+    "pydoclint",
+    "pytest",
+    "pytest-cov",
+    "ruff",
+]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["model2vec*"]
+
+[tool.setuptools.package-data]
+model2vec = [
+    "**/*.md",
+    "sentence-transformers/*.py",
+    "py.typed",
+]
+
+[tool.setuptools.dynamic]
+version = { attr = "model2vec.version.__version__" }
+
 [tool.ruff]
-exclude = [".venv/", "*.ipynb"]
+extend-exclude = ["*.ipynb"]
 line-length = 120
-target-version = "py310"
 
 [tool.ruff.lint]
 select = [
@@ -98,12 +102,10 @@ select = [
 ]
 
 ignore = [
-    # Allow self and cls to be untyped, and allow Any type
+    # Allow untyped arguments and *args, and allow Any type
     "ANN001", "ANN002", "ANN401",
     # Pydocstyle ignores
     "D100", "D101", "D104", "D203", "D213", "D401",
-    # Allow use of f-strings in logging
-    "G004"
 ]
 
 [tool.pydoclint]
@@ -119,16 +121,6 @@ python_version = "3.10"
 warn_unused_configs = true
 ignore_missing_imports = true
 
-[[tool.mypy.overrides]]
-module = "yaml"
-ignore_missing_imports = true
-
-[tool.setuptools_scm]
-# can be empty if no extra settings are needed, presence enables setuptools_scm
-
-[tool.setuptools.dynamic]
-version = {attr = "model2vec.version.__version__"}
-
 [tool.uv]
 exclude-newer = "1 week"
-exclude-newer-package = { skeletoken = false , model2vec-rs = false}
+exclude-newer-package = { skeletoken = false, model2vec-rs = false }

@@ -19,7 +19,7 @@ resolution-markers = [
 
 [options]
 exclude-newer = "0001-01-01T00:00:00Z" # This has no effect and is included for backwards compatibility when using relative exclude-newer values.
-exclude-newer-span = "P3D"
+exclude-newer-span = "P1W"
 
 [options.exclude-newer-package]
 model2vec-rs = false
@@ -1282,18 +1282,6 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
-dev = [
-    { name = "ipython", version = "8.39.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
-    { name = "ipython", version = "9.10.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
-    { name = "ipython", version = "9.12.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
-    { name = "mypy" },
-    { name = "pre-commit" },
-    { name = "pydoclint" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "ruff" },
-    { name = "setuptools" },
-]
 distill = [
     { name = "skeletoken" },
     { name = "torch" },
@@ -1328,30 +1316,35 @@ train = [
     { name = "torch" },
 ]
 
+[package.dev-dependencies]
+dev = [
+    { name = "ipython", version = "8.39.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "ipython", version = "9.10.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version == '3.11.*'" },
+    { name = "ipython", version = "9.12.0", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
+    { name = "mypy" },
+    { name = "pre-commit" },
+    { name = "pydoclint" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "ruff" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "datasets", marker = "extra == 'train'", specifier = ">=4.0.0" },
     { name = "huggingface-hub", specifier = ">=1.0.0" },
-    { name = "ipython", marker = "extra == 'dev'" },
     { name = "jinja2" },
     { name = "model2vec-rs", specifier = ">=0.6.1,<0.7.0" },
     { name = "mteb", marker = "extra == 'integration'" },
-    { name = "mypy", marker = "extra == 'dev'" },
     { name = "numpy" },
     { name = "onnx", marker = "extra == 'onnx'" },
     { name = "onnxruntime", marker = "extra == 'onnx'" },
     { name = "onnxscript", marker = "extra == 'onnx'" },
-    { name = "pre-commit", marker = "extra == 'dev'" },
-    { name = "pydoclint", marker = "extra == 'dev'" },
-    { name = "pytest", marker = "extra == 'dev'" },
-    { name = "pytest-cov", marker = "extra == 'dev'" },
     { name = "pyyaml" },
-    { name = "ruff", marker = "extra == 'dev'" },
     { name = "safetensors" },
     { name = "scikit-learn", marker = "extra == 'quantization'" },
     { name = "scikit-learn", marker = "extra == 'tests'" },
     { name = "scipy", marker = "extra == 'sparse'" },
-    { name = "setuptools", marker = "extra == 'dev'" },
     { name = "skeletoken", marker = "extra == 'distill'", specifier = ">=0.6.0,<0.7.0" },
     { name = "skeletoken", marker = "extra == 'onnx'", specifier = ">=0.6.0,<0.7.0" },
     { name = "skops", marker = "extra == 'tests'" },
@@ -1362,7 +1355,18 @@ requires-dist = [
     { name = "tqdm" },
     { name = "transformers", marker = "extra == 'distill'", specifier = "<5.4.0" },
 ]
-provides-extras = ["dev", "distill", "onnx", "train", "quantization", "sparse", "integration", "tests"]
+provides-extras = ["distill", "onnx", "train", "quantization", "sparse", "integration", "tests"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "ipython" },
+    { name = "mypy" },
+    { name = "pre-commit" },
+    { name = "pydoclint" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "ruff" },
+]
 
 [[package]]
 name = "model2vec-rs"

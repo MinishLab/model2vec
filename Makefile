@@ -3,15 +3,15 @@
 help:
 	@echo "Available targets:"
 	@echo "  install                             Install all dependencies and pre-commit hooks"
-	@echo "  install-no-pre-commit               Install all dependencies without pre-commit hooks"
-	@echo "  install-base                        Install only the dev dependencies"
-	@echo "  test                                Run unit tests with coverage (excludes integration tests)"
+	@echo "  install-no-pre-commit               Install all dependencies"
+	@echo "  install-base                        Install dev dependencies only"
+	@echo "  test                                Run unit tests with coverage"
 	@echo "  test-integration                    Run integration tests"
-	@echo "  test-integration-update             Regenerate the distill integration baseline"
-	@echo "  test-integration-pretrained-update  Regenerate the pretrained integration baseline"
+	@echo "  test-integration-update             Regenerate distill baseline"
+	@echo "  test-integration-pretrained-update  Regenerate pretrained baseline"
 	@echo "  lint                                Run ruff and pydoclint"
 	@echo "  typecheck                           Run mypy"
-	@echo "  fix                                 Auto-fix lint issues and format code"
+	@echo "  fix                                 Auto-fix lint issues and format"
 	@echo "  pre-commit                          Run all pre-commit hooks"
 
 install: install-no-pre-commit
@@ -21,7 +21,19 @@ install-no-pre-commit:
 	uv sync --all-extras
 
 install-base:
-	uv sync --extra dev
+	uv sync --group dev
+
+test:
+	uv run pytest --cov=model2vec --cov-report=term-missing --ignore=tests/integration $(VERBOSITY)
+
+test-integration:
+	uv run pytest tests/integration $(VERBOSITY)
+
+test-integration-update:
+	uv run python -m tests.integration.update_distill_baseline
+
+test-integration-pretrained-update:
+	uv run python -m tests.integration.update_pretrained_baseline
 
 lint:
 	uv run ruff check model2vec/ tests/
@@ -36,15 +48,3 @@ fix:
 
 pre-commit:
 	uv run pre-commit run --all-files
-
-test:
-	uv run pytest --cov=model2vec --cov-report=term-missing --ignore=tests/integration $(VERBOSITY)
-
-test-integration:
-	uv run pytest tests/integration $(VERBOSITY)
-
-test-integration-update:
-	uv run python -m tests.integration.update_distill_baseline
-
-test-integration-pretrained-update:
-	uv run python -m tests.integration.update_pretrained_baseline
