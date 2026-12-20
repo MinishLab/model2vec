@@ -31,6 +31,32 @@ def test_quantize_embeddings(input_dtype: DType, target_dtype: DType, expected_d
         assert np.allclose(quantized, embeddings.astype(expected_dtype))
 
 
+def test_quantize_embeddings_int8_edge_cases() -> None:
+    """Test int8 quantization on empty, zero, very small, and very large inputs."""
+    # Empty array should not raise ValueError
+    empty = np.empty((0, 4), dtype=np.float32)
+    q_empty = quantize_embeddings(empty, DType.Int8)
+    assert q_empty.dtype == np.int8
+    assert q_empty.shape == (0, 4)
+
+    # All-zero array should return zeros without divide/cast warnings
+    zeros = np.zeros((3, 4), dtype=np.float32)
+    with np.errstate(divide="raise", invalid="raise"):
+        q_zeros = quantize_embeddings(zeros, DType.Int8)
+    assert q_zeros.dtype == np.int8
+    assert np.array_equal(q_zeros, np.zeros((3, 4), dtype=np.int8))
+
+    # Values exceeding float16 max (65504) should preserve relative scale without overflowing
+    large = np.array([[2e5, 1e5, -1e5, 0.0]], dtype=np.float32)
+    q_large = quantize_embeddings(large, DType.Int8)
+    assert np.array_equal(q_large, np.array([[127, 64, -64, 0]], dtype=np.int8))
+
+    # Very small float32 values below float16 subnormal range should preserve relative scale
+    tiny = np.array([[1e-20, -5e-21, 2.5e-21, 0.0]], dtype=np.float32)
+    q_tiny = quantize_embeddings(tiny, DType.Int8)
+    assert np.array_equal(q_tiny, np.array([[127, -64, 32, 0]], dtype=np.int8))
+
+
 def test_quantize_and_reduce_dim() -> None:
     """Test quantization and dimensionality reduction."""
     embeddings = np.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], dtype=np.float32)

@@ -40,14 +40,17 @@ def quantize_embeddings(embeddings: np.ndarray, quantize_to: DType) -> np.ndarra
     if quantize_to in {DType.Float16, DType.Float32, DType.Float64}:
         return embeddings.astype(mapped_dtype)
     elif quantize_to == DType.Int8:
-        # Normalize to [-128, 127] range for int8
-        # We normalize to -127 to 127 to keep symmetry.
-        scale = np.max(np.abs(embeddings)) / 127.0
-        # Turn into float16 to minimize memory usage during computation
-        # we copy once.
-        buf = embeddings.astype(np.float16, copy=True)
-        # Divide by the scale
-        np.divide(buf, scale, out=buf)
+        if embeddings.size == 0:
+            return np.empty(embeddings.shape, dtype=np.int8)
+        # Normalize to [-127, 127] range for int8 to keep symmetry.
+        max_abs = float(np.max(np.abs(embeddings)))
+        if max_abs == 0.0:
+            return np.zeros(embeddings.shape, dtype=np.int8)
+        scale = np.asarray(max_abs / 127.0, dtype=np.float32 if embeddings.dtype == np.float16 else embeddings.dtype)
+        # Divide directly into a float16 buffer to minimize memory usage without
+        # overflowing/underflowing values outside the float16 range before scaling.
+        buf = np.empty(embeddings.shape, dtype=np.float16)
+        np.divide(embeddings, scale, out=buf, casting="unsafe")
         # Round to int, copy to the buffer
         np.rint(buf, out=buf)
         # Clip to int8 range and convert to int8
