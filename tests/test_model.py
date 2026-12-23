@@ -89,6 +89,21 @@ def test_encode_int8_quantized(
     assert encoded.dtype == np.float32
 
 
+@pytest.mark.parametrize("dtype", [np.int8, np.int16])
+@pytest.mark.parametrize("normalize", [True, False])
+def test_encode_integer_embeddings(
+    mock_vectors: np.ndarray, mock_tokenizer: Tokenizer, dtype: type, normalize: bool
+) -> None:
+    """Test that integer embeddings give the same float32 output as the same values stored as float32."""
+    vectors = (mock_vectors * 10).astype(dtype)
+    model = StaticModel(vectors=vectors, tokenizer=mock_tokenizer, normalize=normalize)
+    expected = StaticModel(vectors=vectors.astype(np.float32), tokenizer=mock_tokenizer, normalize=normalize)
+    encoded = model.encode(["word1 word2", "word2"])
+    assert encoded.dtype == np.float32
+    assert encoded.any()
+    np.testing.assert_allclose(encoded, expected.encode(["word1 word2", "word2"]), rtol=1e-6)
+
+
 def test_encode_as_sequence(mock_vectors: np.ndarray, mock_tokenizer: Tokenizer, mock_config: dict[str, str]) -> None:
     """Test encoding of sentences as tokens."""
     sentences = ["word1 word2", "word1 word3"]
