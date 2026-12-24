@@ -49,6 +49,7 @@ Models in any other dtype still load and encode, but the embeddings are cast to 
 | `float32`   | `float32`     | shared | `float32`                |
 | `float16`   | `float32`     | original + `float32` copy | `float16`  |
 | `float64`   | `float32`     | original + `float32` copy | `float64`  |
+| other integers | `float32`  | original + `float32` copy | `float32`  |
 
 As such, for `float16` and `float64` models you pay for an extra `float32` copy of the embedding matrix, the computation happens in `float32` anyway, and the result is cast back to the original dtype afterwards. A `float16` model therefore uses three times the memory of its embeddings on disk, and a `float64` model does not gain any precision.
 

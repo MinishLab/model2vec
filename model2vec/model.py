@@ -328,7 +328,8 @@ class StaticModel(BaseStaticModel[StaticModelConfig]):
             normalize = self.normalize
 
         out = self._get_rust_backend().encode(sentences, max_length=max_length, normalize=normalize)
-        if self.embedding.dtype != np.int8:
+        # The backend returns floats. Casting them to an integer dtype would cut them to zero.
+        if np.issubdtype(self.embedding.dtype, np.floating):
             out = out.astype(self.embedding.dtype, copy=False)
         return out
 
