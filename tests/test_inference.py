@@ -37,6 +37,24 @@ def test_evaluate_on_dataset_column(labels: list, predictions: np.ndarray) -> No
     assert evaluate_single_or_multi_label(predictions, dataset.with_format("torch")["labels"]) == expected
 
 
+@pytest.mark.parametrize(
+    ("predictions", "labels"),
+    [
+        (np.array(["book"]), ["book", "book"]),
+        (np.array(["book", "book"]), ["book"]),
+        (np.array(["a", "b"]), ["a", "b", "c"]),
+        (np.array([np.array(["a"])], dtype=object), [["a"], ["a", "b"]]),
+        (np.array([np.array(["a"]), np.array(["b"])], dtype=object), [["a"]]),
+        (np.array([]), ["a"]),
+        (np.array(["a"]), []),
+    ],
+)
+def test_evaluate_mismatched_lengths(predictions: np.ndarray, labels: list) -> None:
+    """Mismatched prediction and target lengths raise a ValueError instead of broadcasting."""
+    with pytest.raises(ValueError, match="Number of predictions"):
+        evaluate_single_or_multi_label(predictions, labels)
+
+
 def test_init_predict(mock_inference_pipeline: StaticModelPipeline) -> None:
     """Test successful init and predict with StaticModelPipeline."""
     target: list[str] | list[list[str]]
@@ -98,6 +116,25 @@ def test_init_evaluate(mock_inference_pipeline: StaticModelPipeline) -> None:
         else:
             target = [1]  # type: ignore
     mock_inference_pipeline.evaluate("dog", target)  # type: ignore
+
+
+def test_pipeline_evaluate_mismatched_lengths(mock_inference_pipeline: StaticModelPipeline) -> None:
+    """StaticModelPipeline.evaluate raises a ValueError when X and y have different lengths."""
+    target: list[str] | list[list[str]]
+    if mock_inference_pipeline.head.activation == Activation.SIGMOID:
+        assert mock_inference_pipeline.classes_ is not None
+        if isinstance(mock_inference_pipeline.classes_[0], str):
+            target = [["a"], ["b"]]
+        else:
+            target = [[0], [1]]  # type: ignore
+    else:
+        assert mock_inference_pipeline.classes_ is not None
+        if isinstance(mock_inference_pipeline.classes_[0], str):
+            target = ["a", "b"]
+        else:
+            target = [0, 1]  # type: ignore
+    with pytest.raises(ValueError, match="Number of predictions"):
+        mock_inference_pipeline.evaluate(["dog"], target)  # type: ignore
 
 
 def test_roundtrip_save(mock_inference_pipeline: StaticModelPipeline) -> None:
