@@ -1423,6 +1423,37 @@ def test_classifier_counts_column_labels_across_batches() -> None:
             _read_labels(Dataset.from_dict({"label": ["a"] * 5 + [None]})["label"], "y")
 
 
+@pytest.mark.parametrize(
+    ("y", "expected"),
+    [
+        (list(np.array([1, 0] * 4)), [1, 0] * 4),
+        (list(np.array([True, False] * 4)), [True, False] * 4),
+        (list(np.array(["b", "a"] * 4)), ["b", "a"] * 4),
+        ([1, np.int64(0)] * 4, [1, 0] * 4),
+        ([[np.int64(1)], [0, np.int64(2)]] * 4, [[1], [0, 2]] * 4),
+        ([[np.bool_(True)], [np.bool_(False)]] * 4, [[True], [False]] * 4),
+    ],
+)
+def test_classifier_accepts_numpy_scalar_labels(
+    mock_vectors: np.ndarray, mock_tokenizer: Tokenizer, y: list[Any], expected: list[Any]
+) -> None:
+    """NumPy scalars in a list of labels are treated like Python objects."""
+    assert _read_labels(y, "y") == _read_labels(expected, "y")
+    model = StaticModelForClassification(vectors=torch.from_numpy(mock_vectors).float(), tokenizer=mock_tokenizer)
+    model.fit(_TRAIN_TEXTS, y, X_val=_TRAIN_TEXTS, y_val=y, max_epochs=1)
+    classes = sorted(_read_labels(expected, "y")[1])
+    assert model.classes_ == classes
+    assert [type(label) for label in model.classes_] == [type(label) for label in classes]
+    model.evaluate(_TRAIN_TEXTS, y)
+
+
+@pytest.mark.parametrize("label", [1.0, np.float64(1.0), None])
+def test_read_labels_rejects_unsupported_types(label: Any) -> None:
+    """Unsupported labels raise an error that names the supported types."""
+    with pytest.raises(ValueError, match="must be strings, integers, or lists of those"):
+        _read_labels([label] * 2, "y")
+
+
 def test_column_rows_reads_other_sequences() -> None:
     """Generic sequences are read item by item."""
     rows = ColumnRows(text=UserList(["a", "b", "c"]), label=np.array([0, 1, 2]))
