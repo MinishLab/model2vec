@@ -4,7 +4,7 @@ import logging
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from itertools import chain
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, Literal, TypeVar
 
 import numpy as np
 import torch
@@ -111,6 +111,11 @@ class BinaryFocalLoss(nn.Module):
         return (_focal_modulation(nll, self.gamma) * loss).mean()
 
 
+def _to_python(label: Any) -> Any:
+    """Convert a NumPy scalar to a Python object, and return anything else unchanged."""
+    return label.item() if isinstance(label, np.generic) else label
+
+
 def _read_labels(y: LabelType, name: str) -> tuple[bool, Counter]:
     """Determine whether labels are multi-label, and count the number of times each class occurs.
 
@@ -125,13 +130,17 @@ def _read_labels(y: LabelType, name: str) -> tuple[bool, Counter]:
     if isinstance(y, (np.ndarray, torch.Tensor)):
         y = y.tolist()
 
-    if isinstance(y[0], (str, int)):
-        if not all(isinstance(label, (str, int)) for label in y):
+    first = _to_python(y[0])
+    if isinstance(first, (str, int)):
+        labels = [_to_python(label) for label in y]
+        if not all(isinstance(label, (str, int)) for label in labels):
             raise ValueError(f"Inconsistent label types in {name}. All labels must be strings or integers.")
-        return False, Counter(cast(list[str], y))
+        return False, Counter(labels)
+    if not isinstance(first, (list, tuple)):
+        raise ValueError(f"Labels in {name} must be strings, integers, or lists of those, got {type(y[0]).__name__}.")
     if not all(isinstance(label, (list, tuple)) for label in y):
         raise ValueError(f"Inconsistent label types in {name}. All labels must be lists or tuples.")
-    classes = list(chain.from_iterable(cast(list[list[str]], y)))
+    classes = [_to_python(label) for label in chain.from_iterable(y)]
     if not all(isinstance(label, (str, int)) for label in classes):
         raise ValueError(f"Inconsistent label types in {name}. All classes must be strings or integers.")
     return True, Counter(classes)
