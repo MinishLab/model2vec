@@ -66,8 +66,14 @@ def evaluate_single_or_multi_label(
     :param predictions: The predictions.
     :param y: The ground truth labels as a sequence.
     :return: A classification report, as a dictionary.
+    :raises ValueError: If the number of predictions and labels differ.
     """
     y = [label.tolist() if hasattr(label, "tolist") else label for label in y]
+    if len(predictions) != len(y):
+        raise ValueError(
+            "The number of predictions and labels must be the same, "
+            f"got {len(predictions)} predictions and {len(y)} labels."
+        )
     if _is_multi_label_shaped(y):
         y = cast(list[list[str]] | list[list[int]], y)
         predictions = cast(np.ndarray, predictions)
