@@ -37,6 +37,23 @@ def test_evaluate_on_dataset_column(labels: list, predictions: np.ndarray) -> No
     assert evaluate_single_or_multi_label(predictions, dataset.with_format("torch")["labels"]) == expected
 
 
+@pytest.mark.parametrize(
+    ("labels", "predictions"),
+    [
+        (["a"], np.array(["a", "a", "a"])),
+        (["a", "a", "a"], np.array(["a"])),
+        (["a", "b"], np.array(["a", "b", "a"])),
+        ([], np.array(["a"])),
+        ([["a"]], np.array([["a"], ["a"], ["a"]], dtype=object)),
+        ([["a"], ["a"], ["a"]], np.array([["a"]], dtype=object)),
+    ],
+)
+def test_evaluate_length_mismatch(labels: list, predictions: np.ndarray) -> None:
+    """Evaluating a different number of predictions and labels raises a ValueError."""
+    with pytest.raises(ValueError, match=f"{len(predictions)} predictions and {len(labels)} labels"):
+        evaluate_single_or_multi_label(predictions, labels)
+
+
 def test_init_predict(mock_inference_pipeline: StaticModelPipeline) -> None:
     """Test successful init and predict with StaticModelPipeline."""
     target: list[str] | list[list[str]]
